@@ -1,0 +1,57 @@
+import { PROTOCOL_VERSION, type Attention, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
+
+/** Generated, fictional data only. Every value here is invented for development and tests. */
+export const FIXTURE_PROFILE = "fixture-profile";
+const at = (minutes: number) => new Date(Date.UTC(2026, 0, 2, 9, minutes)).toISOString();
+
+function session(id: string, title: string, change: Partial<Session> = {}): Session {
+  return {
+    id, projectId: "project-sample", workspaceId: null, title, titleSource: "user", revision: 1, status: "idle",
+    draft: { revision: 0, text: "", attachments: [] }, queue: [], queueRevision: 0, messages: [], usage: [], processes: [],
+    turnId: null, pendingApproval: null, pendingQuestionId: null, lastError: null, localFinishing: false,
+    createdAt: at(0), updatedAt: at(0), mode: "default", pendingMode: null, kind: "agent", pinned: false, unread: false,
+    groupId: null, archivedAt: null, prUrl: null, workItemId: null, browserUrl: null,
+    controls: { env: "Local", model: "fixture-model", autonomy: "Manual" },
+    ...change,
+  } as unknown as Session;
+}
+
+export function fixtureSnapshot(): Snapshot {
+  const sessions = [
+    session("session-question", "Rename the sample widget", {
+      status: "waiting_input", turnId: "turn-q", pendingQuestionId: "question-1",
+      messages: [
+        { id: "m1", turnId: "turn-q", role: "user", text: "Rename SampleWidget to DemoWidget everywhere.", timestamp: at(1) },
+        { id: "m2", turnId: "turn-q", role: "assistant", text: "I found two candidates. Which name should the file use?", timestamp: at(2) },
+      ],
+    }),
+    session("session-approval", "Run the fixture test suite", {
+      status: "running", turnId: "turn-a",
+      pendingApproval: { id: "approval-1", stepId: "step-1", policyRevision: 1, call: { id: "call-1", name: "shell", arguments: { command: "npm test -- fixtures" } } },
+      messages: [{ id: "m3", turnId: "turn-a", role: "user", text: "Run the tests.", timestamp: at(3) }],
+    }),
+    session("session-running", "Draft release notes", {
+      status: "running", turnId: "turn-r",
+      queue: [{ id: "queued-1", text: "Also mention the new icon.", attachments: [], delivery: "queue" }],
+      messages: [{ id: "m4", turnId: "turn-r", role: "user", text: "Draft notes for the sample release.", timestamp: at(4) }],
+    }),
+    session("session-done", "Tidy the demo README", { status: "completed", completedAt: at(5),
+      messages: [{ id: "m5", turnId: "turn-d", role: "assistant", text: "Done. The README is tidier.", timestamp: at(6) }] }),
+  ];
+  const questions: UserQuestion[] = [{
+    id: "question-1", sessionId: "session-question", projectId: "project-sample", workspaceId: null, turnId: "turn-q", stepId: "s", callId: "c",
+    modelId: "fixture-model", sourceEventId: null, revision: 1, createdAt: at(2), status: "open", answer: null, diagnostic: null,
+    question: "Which file name should DemoWidget use?", choices: ["demo-widget.ts", "DemoWidget.ts"], allowFreeform: true,
+  }];
+  const attention: Attention[] = [
+    { id: "attention-q", sessionId: "session-question", projectId: "project-sample", kind: "question", reason: "question", source: "state", messageId: null, acknowledged: false, active: true, createdAt: at(2) },
+    { id: "attention-a", sessionId: "session-approval", projectId: "project-sample", kind: "question", reason: "approval", source: "state", messageId: null, acknowledged: false, active: true, createdAt: at(3) },
+  ];
+  return {
+    protocolVersion: PROTOCOL_VERSION, seq: 10, profileId: FIXTURE_PROFILE,
+    projects: [{ id: "project-sample", name: "sample-project", path: "/fixtures/sample-project" }],
+    sessions, questions, attention, provider: {}, policy: {}, sessionTelemetry: {},
+    settings: { revision: 1, permissionRevision: 1, values: { notifications: { inApp: true } }, defaults: {} },
+    issues: [], managedWorkspaces: [], changeSets: [],
+  } as unknown as Snapshot;
+}

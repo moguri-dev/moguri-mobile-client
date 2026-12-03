@@ -1,0 +1,235 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { extname, join, normalize } from "node:path";
+import { WebSocketServer, type WebSocket } from "ws";
+import { PROTOCOL_VERSION, type Command, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
+import { assertPhoneCommand, PhoneScopeError } from "../../src/gateway/scope.ts";
+import { FIXTURE_PROFILE, fixtureSnapshot } from "./fixtures.ts";
+
+/**
+ * A fake phone gateway that speaks the contract in docs/gateway-contract.md against generated fixtures.
+ * It exists for development and tests only; the real gateway lives in @moguri-dev/sdk and talks to the real service.
+ */
+export interface FakeGatewayOptions { port?: number; staticDir?: string; pairingCode?: string; pairingTtlMs?: number }
+interface Device { id: string; name: string; token: string; profileId: string; revoked: boolean }
+export interface CommandRecord { id: string; deviceId: string; command: Command }
+
+class GatewayError extends Error { constructor(readonly status: number, readonly code: string, message: string) { super(message); } }
+
+const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json" };
+
+export async function startFakeGateway(options: FakeGatewayOptions = {}) {
+  let snapshot: Snapshot = fixtureSnapshot();
+  let pairing: { code: string; expiresAt: number } | null = { code: options.pairingCode ?? "TEST-CODE", expiresAt: Date.now() + (options.pairingTtlMs ?? 10 * 60_000) };
+  const devices = new Map<string, Device>();
+  const receipts = new Map<string, unknown>();
+  const commands: CommandRecord[] = [];
+  const sockets = new Map<WebSocket, Device>();
+
+  const send = (response: ServerResponse, status: number, body: unknown) => {
+    response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    response.end(JSON.stringify(body));
+  };
+  const readJson = async (request: IncomingMessage): Promise<unknown> => {
+    let raw = "";
+    for await (const chunk of request) { raw += chunk; if (raw.length > 256 * 1024) throw new GatewayError(413, "too_large", "Request body too large."); }
+    try { return raw ? JSON.parse(raw) : null; } catch { throw new GatewayError(400, "invalid_json", "Request body is not JSON."); }
+  };
+  const authenticate = (token: string | undefined, profileId: string | undefined): Device => {
+    const device = [...devices.values()].find((candidate) => candidate.token === token);
+    if (!device) throw new GatewayError(401, "device_unknown", "This phone is not paired with Moguri. Pair it again from Settings → Integrations → Phone.");
+    if (device.revoked) throw new GatewayError(401, "device_revoked", "This phone was unpaired in Moguri. Pair it again to reconnect.");
+    if (profileId !== device.profileId) throw new GatewayError(403, "device_profile", "This phone is paired with a different Moguri profile.");
+    return device;
+  };
+  const bearer = (request: IncomingMessage) => /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
+  const header = (request: IncomingMessage, name: string) => { const value = request.headers[name]; return Array.isArray(value) ? value[0] : value; };
+
+  const emit = (event_type: string, session: Session | null, payload: Record<string, unknown>) => {
+    snapshot = { ...snapshot, seq: snapshot.seq + 1 };
+    const event = { seq: snapshot.seq, schema_version: 1, event_type, payload, profile_id: snapshot.profileId, session_id: session?.id ?? null, project_id: session?.projectId ?? null,
+      created_at: new Date().toISOString() } as unknown as StoredEvent;
+    for (const socket of sockets.keys()) socket.send(JSON.stringify({ type: "event", event }));
+  };
+  const updateSession = (id: string, change: (session: Session) => Partial<Session>) => {
+    const current = snapshot.sessions.find((session) => session.id === id);
+    if (!current) throw new GatewayError(404, "session_not_found", "That session no longer exists.");
+    const next = { ...current, ...change(current), revision: current.revision + 1 } as Session;
+    snapshot = { ...snapshot, sessions: snapshot.sessions.map((session) => session.id === id ? next : session) };
+    return next;
+  };
+  const expect = (actual: number, expected: number) => {
+    if (actual !== expected) throw new GatewayError(409, "revision_conflict", "Another client changed this first. Nothing was applied; review and try again.");
+  };
+  const note = (text: string) => ({ id: randomUUID(), turnId: "phone", role: "notice" as const, text, timestamp: new Date().toISOString() });
+
+  const apply = (device: Device, command: Command): unknown => {
+    const actor = { kind: "user", via: "phone", deviceId: device.id };
+    switch (command.type) {
+      case "draft.save": {
+        const session = updateSession(command.sessionId, (session) => { expect(session.draft.revision, command.expectedRevision); return { draft: { revision: session.draft.revision + 1, text: command.text, attachments: command.attachments } }; });
+        emit("draft.saved", session, { actor }); return { revision: session.draft.revision };
+      }
+      case "message.send": {
+        const session = updateSession(command.sessionId, (session) => {
+          expect(session.draft.revision, command.expectedRevision);
+          const text = session.draft.text, draft = { revision: session.draft.revision + 1, text: "", attachments: [] };
+          const busy = session.turnId !== null;
+          if (command.delivery === "queue" || command.held || busy && command.delivery === "auto") {
+            return { draft, queueRevision: session.queueRevision + 1, queue: [...session.queue, { id: randomUUID(), text, attachments: [], delivery: "queue" as const, ...(command.held ? { held: true } : {}) }] };
+          }
+          const message = { id: randomUUID(), turnId: session.turnId ?? randomUUID(), role: "user" as const, text, timestamp: new Date().toISOString() };
+          return { draft, messages: [...session.messages, message], status: "running", turnId: message.turnId };
+        });
+        emit("message.sent", session, { actor, delivery: command.delivery }); return { revision: session.draft.revision };
+      }
+      case "queue.send-now": {
+        const session = updateSession(command.sessionId, (session) => {
+          expect(session.queueRevision, command.expectedRevision);
+          const item = session.queue.find((entry) => entry.id === command.messageId);
+          if (!item) throw new GatewayError(404, "queue_item", "That queued prompt was already sent or removed.");
+          return { queue: session.queue.filter((entry) => entry !== item), queueRevision: session.queueRevision + 1,
+            messages: [...session.messages, { id: item.id, turnId: session.turnId ?? randomUUID(), role: "user" as const, text: item.text, timestamp: new Date().toISOString() }] };
+        });
+        emit("queue.released", session, { actor, messageId: command.messageId }); return {};
+      }
+      case "session.stop": {
+        const session = updateSession(command.sessionId, (session) => session.turnId ? { status: "stopped", turnId: null, pendingApproval: null } : {});
+        emit("turn.stop_requested", session, { actor }); return {};
+      }
+      case "approval.respond": {
+        const session = updateSession(command.sessionId, (session) => {
+          if (session.pendingApproval?.id !== command.approvalId) throw new GatewayError(409, "approval_resolved", "That approval was already answered.");
+          return { pendingApproval: null, messages: [...session.messages, note(`${command.allow ? "Allowed" : "Denied"} ${session.pendingApproval.call.name} from ${device.name}.`)] };
+        });
+        snapshot = { ...snapshot, attention: snapshot.attention.map((entry) => entry.sessionId === session.id && entry.reason === "approval" ? { ...entry, active: false } : entry) };
+        emit("approval.resolved", session, { actor, allow: command.allow }); return {};
+      }
+      case "question.answer":
+      case "question.answer_batch": {
+        const answers = command.type === "question.answer" ? [command] : command.answers;
+        for (const answer of answers) {
+          const question = snapshot.questions.find((entry) => entry.id === answer.questionId);
+          if (!question || question.status !== "open") throw new GatewayError(409, "question_closed", "That question was already answered or cancelled.");
+          expect(question.revision, answer.expectedRevision);
+        }
+        for (const answer of answers) {
+          const question = snapshot.questions.find((entry) => entry.id === answer.questionId)!;
+          const text = "skip" in answer ? "Skipped" : answer.text;
+          snapshot = { ...snapshot, questions: snapshot.questions.map((entry) => entry === question ? { ...entry, status: "answered", revision: entry.revision + 1, answer: { text } as never } : entry),
+            attention: snapshot.attention.map((entry) => entry.sessionId === question.sessionId && entry.reason === "question" ? { ...entry, active: false } : entry) };
+          const session = updateSession(question.sessionId, (session) => ({ pendingQuestionId: null, status: "running",
+            messages: [...session.messages, { id: randomUUID(), turnId: question.turnId, role: "user" as const, text, timestamp: new Date().toISOString() }] }));
+          emit("question.answered", session, { actor, questionId: question.id });
+        }
+        return {};
+      }
+      case "attention.acknowledge": {
+        const ids = new Set(command.attentionIds);
+        snapshot = { ...snapshot, attention: snapshot.attention.map((entry) => ids.has(entry.id) ? { ...entry, acknowledged: true } : entry) };
+        emit("attention.acknowledged", null, { actor, attentionIds: command.attentionIds }); return {};
+      }
+      default: throw new GatewayError(403, "phone_scope", `A paired phone cannot send "${command.type}".`);
+    }
+  };
+
+  const handle = async (request: IncomingMessage, response: ServerResponse) => {
+    const url = new URL(request.url ?? "/", "http://gateway.invalid");
+    if (!url.pathname.startsWith("/phone/")) return serveStatic(url.pathname, response);
+    try {
+      if (request.method === "POST" && url.pathname === "/phone/v1/pair") {
+        const body = await readJson(request) as { code?: unknown; deviceName?: unknown } | null;
+        if (!pairing || Date.now() > pairing.expiresAt) throw new GatewayError(403, "pairing_expired", "This pairing code expired or was already used. Create a new one in Moguri.");
+        if (body?.code !== pairing.code) throw new GatewayError(403, "pairing_code", "That pairing code is not valid.");
+        pairing = null;
+        const device: Device = { id: `device-${randomUUID().slice(0, 8)}`, name: String(body.deviceName ?? "Phone").slice(0, 64), token: randomBytes(32).toString("base64url"), profileId: FIXTURE_PROFILE, revoked: false };
+        devices.set(device.id, device);
+        return send(response, 200, { deviceId: device.id, token: device.token, profileId: device.profileId, protocolVersion: PROTOCOL_VERSION });
+      }
+      const device = authenticate(bearer(request), header(request, "x-moguri-profile"));
+      if (request.method === "GET" && url.pathname === "/phone/v1/snapshot") return send(response, 200, snapshot);
+      if (request.method === "POST" && url.pathname === "/phone/v1/device/revoke") { revoke(device.id); return send(response, 200, { revoked: true }); }
+      if (request.method === "POST" && url.pathname === "/phone/v1/command-receipt") {
+        const body = await readJson(request) as { id?: string } | null;
+        const result = body?.id ? receipts.get(body.id) : undefined;
+        return send(response, 200, result ? { status: "committed", result } : { status: "unknown" });
+      }
+      if (request.method === "POST" && url.pathname === "/phone/v1/commands") {
+        const envelope = await readJson(request) as { id?: string; profileId?: string; command?: Command } | null;
+        if (!envelope?.id || !envelope.command || envelope.profileId !== device.profileId) throw new GatewayError(400, "invalid_command", "Malformed command envelope.");
+        const prior = receipts.get(envelope.id);
+        if (prior) return send(response, 200, prior);
+        try { assertPhoneCommand(envelope.command as unknown as { type: string } & Record<string, unknown>); }
+        catch (error) { if (error instanceof PhoneScopeError) throw new GatewayError(403, error.code, error.message); throw error; }
+        const result = { id: envelope.id, ...(apply(device, envelope.command) as object) };
+        receipts.set(envelope.id, result);
+        commands.push({ id: envelope.id, deviceId: device.id, command: envelope.command });
+        return send(response, 200, result);
+      }
+      throw new GatewayError(404, "not_found", "No such gateway route.");
+    } catch (error) {
+      if (error instanceof GatewayError) return send(response, error.status, { error: { code: error.code, message: error.message } });
+      console.error("Fake gateway request failed.", error);
+      return send(response, 500, { error: { code: "internal", message: "The fake gateway failed." } });
+    }
+  };
+
+  const serveStatic = async (path: string, response: ServerResponse) => {
+    if (!options.staticDir) { response.writeHead(404).end(); return; }
+    const file = normalize(join(options.staticDir, path === "/" ? "index.html" : path));
+    if (!file.startsWith(normalize(options.staticDir))) { response.writeHead(403).end(); return; }
+    try {
+      const body = await readFile(file);
+      response.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream" }).end(body);
+    } catch {
+      const index = await readFile(join(options.staticDir, "index.html"));
+      response.writeHead(200, { "Content-Type": "text/html" }).end(index);
+    }
+  };
+
+  const server = createServer((request, response) => void handle(request, response));
+  const wss = new WebSocketServer({ server, path: "/phone/v1/events" });
+  wss.on("connection", (socket) => {
+    const timeout = setTimeout(() => socket.close(1008, "authentication timeout"), 5000);
+    socket.once("message", (raw) => {
+      clearTimeout(timeout);
+      try {
+        const frame = JSON.parse(String(raw)) as { type?: string; token?: string; profileId?: string; protocolVersion?: number };
+        if (frame.type !== "authenticate" || frame.protocolVersion !== PROTOCOL_VERSION) throw new GatewayError(400, "protocol", "Protocol mismatch.");
+        const device = authenticate(frame.token, frame.profileId);
+        sockets.set(socket, device);
+        socket.on("close", () => sockets.delete(socket));
+        socket.send(JSON.stringify({ type: "ready", snapshot }));
+      } catch {
+        socket.close(1008, "authentication failed");
+      }
+    });
+  });
+
+  const revoke = (deviceId: string) => {
+    const device = devices.get(deviceId);
+    if (!device) return;
+    device.revoked = true;
+    for (const [socket, owner] of sockets) if (owner.id === deviceId) socket.close(1008, "device revoked");
+  };
+
+  await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    commands,
+    devices: () => [...devices.values()].map(({ token: _token, ...device }) => device),
+    snapshot: () => snapshot,
+    newPairingCode: (code: string, ttlMs = 10 * 60_000) => { pairing = { code, expiresAt: Date.now() + ttlMs }; },
+    revoke,
+    liveSockets: () => sockets.size,
+    close: () => new Promise<void>((resolve, reject) => {
+      for (const socket of sockets.keys()) socket.terminate();
+      wss.close();
+      server.close((error) => error ? reject(error) : resolve());
+    }),
+  };
+}
+export type FakeGateway = Awaited<ReturnType<typeof startFakeGateway>>;

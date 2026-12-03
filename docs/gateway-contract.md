@@ -1,0 +1,70 @@
+# Phone gateway contract
+
+The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is Phase 1 of moguri-dev/moguri-mobile-client#3 and belongs in `moguri-dev/moguri-sdk`. This document is the contract the client in this repository is built and tested against; `scripts/fake-gateway/` implements it with generated fixtures.
+
+## Topology
+
+```
+phone (PWA) ──HTTPS──▶ Tailscale Serve (https://<device>.<tailnet>.ts.net)
+                         └─▶ 127.0.0.1:<phone port>  phone gateway (off by default, per profile)
+                                └─▶ local Moguri service (same SDK command path, same event stream)
+```
+
+- The gateway serves the built PWA at `/` and the API under `/phone/v1/`. One origin keeps the device credential same-origin.
+- It listens on `127.0.0.1` only. Moguri never enables Tailscale Funnel or any public exposure; running `tailscale serve` is an explicit user action.
+
+## Authentication
+
+Every request after pairing carries:
+
+| Header | Value |
+| --- | --- |
+| `Authorization` | `Bearer <device token>` |
+| `X-Moguri-Profile` | the profile the device was paired with |
+
+The real gateway also requires the request to come through Serve with a `Tailscale-User-Login` on the user's allowlist. Identity headers alone are never enough (any local process can forge them on loopback), and a device token alone is not enough either.
+
+## Routes
+
+The data routes mirror the local service's `/v1` routes, so the client reuses `MoguriClient` from `@moguri-dev/sdk` with `baseUrl = <origin>/phone`.
+
+| Method and path | Body | Reply |
+| --- | --- | --- |
+| `POST /phone/v1/pair` | `{ code: "ABCD-1234", deviceName, protocolVersion }` | `{ deviceId, token, profileId, protocolVersion }`. Codes are one-time and short-lived. |
+| `GET /phone/v1/snapshot` | none | `Snapshot` (same shape as the service) |
+| `POST /phone/v1/commands` | `CommandEnvelope` | `CommandResult`, or `403 phone_scope` for any command outside the scope below |
+| `POST /phone/v1/command-receipt` | `CommandEnvelope` | `{ status: "committed", result }`, `{ status: "pending" }` or `{ status: "unknown" }` |
+| `POST /phone/v1/device/revoke` | none | `{ revoked: true }`; the device revokes itself |
+| `WS /phone/v1/events` | first frame `{ type: "authenticate", protocolVersion, token, after, profileId }` | `ready`, `event`, `invalidate` frames as on the service socket |
+
+Errors use the service's shape: `{ "error": { "code": "...", "message": "..." } }`.
+
+| Code | Status | Meaning for the client |
+| --- | --- | --- |
+| `device_unknown`, `device_revoked` | 401 | Credential is dead. Forget it and show pairing again. |
+| `device_profile` | 403 | Token belongs to another profile. Forget it. |
+| `pairing_code`, `pairing_expired` | 403 | Ask for a new code. |
+| `phone_scope` | 403 | Command outside the phone scope. Never retried. |
+| `revision_conflict`, `question_closed`, `approval_resolved` | 409 | Another client acted first; nothing was applied. |
+
+A revoked device or a disabled gateway gets its event sockets closed with code `1008` at once. After any socket drop, the client reads one snapshot to tell revocation apart from a sleeping host.
+
+## Command scope
+
+Defined once in [`src/gateway/scope.ts`](../src/gateway/scope.ts) and enforced on both sides:
+
+| Command | Purpose |
+| --- | --- |
+| `draft.save`, `message.send` | Send, steer, queue or interrupt with a prompt (via the SDK `DraftEditor`) |
+| `queue.send-now` | Send a queued prompt now |
+| `session.stop` | Stop running work |
+| `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. |
+| `question.answer`, `question.answer_batch` | Answer structured questions |
+| `attention.acknowledge` | Mark Inbox items read (not an answer or approval) |
+
+Everything else is refused, including settings, permissions, policy, credentials, provider login, autonomy or Env changes, session deletion and terminal input.
+
+## Provenance and replay
+
+- The gateway records every accepted command with the paired `deviceId` as an actual-user action. It never overrides hard policy.
+- Commands are never replayed. A reconnect reads a fresh snapshot and resumes events from the last cursor. If a command's reply is lost, the SDK client reads its exact receipt instead of resending it.

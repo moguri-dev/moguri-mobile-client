@@ -1,0 +1,52 @@
+{
+  "name": "@moguri-dev/mobile-client",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Moguri mobile web client (PWA) for steering sessions from a phone through the scoped phone gateway.",
+  "type": "module",
+  "engines": {
+    "node": ">=26.4.0 <27"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:e2e": "npm run build && playwright test",
+    "fake-gateway": "node --import tsx scripts/fake-gateway.ts",
+    "icons": "node --import tsx scripts/generate-icons.ts",
+    "dev:fake": "npm run build && node --import tsx scripts/fake-gateway.ts --serve-dist"
+  },
+  "dependencies": {
+    "@moguri-dev/sdk": "0.32.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.14",
+    "@types/node": "26.6.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@types/ws": "8.18.2",
+    "@vitejs/plugin-react": "6.1.2",
+    "jsdom": "31.0.1",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vite": "8.3.4",
+    "vitest": "5.1.2",
+    "ws": "8.23.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "@moguri-dev/sdk": false,
+    "node-pty": false,
+    "@google/genai": false,
+    "protobufjs": false,
+    "pnpm": false,
+    "fsevents": false
+  }
+}
