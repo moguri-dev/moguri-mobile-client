@@ -1,0 +1,20 @@
+import { describe, expect, it } from "vitest";
+import { assertPhoneCommand, PHONE_COMMAND_TYPES, PhoneScopeError } from "../src/gateway/scope.ts";
+
+describe("phone command scope", () => {
+  it("allows exactly the steering, answering and stopping commands", () => {
+    expect([...PHONE_COMMAND_TYPES].sort()).toEqual(["approval.respond", "attention.acknowledge", "draft.save", "message.send",
+      "question.answer", "question.answer_batch", "queue.send-now", "session.stop"]);
+  });
+  it.each([
+    { type: "settings.save" }, { type: "policy.set", allowedEnvs: ["Local"] }, { type: "session.yolo", sessionId: "s", expectedRevision: 1 },
+    { type: "provider.login" }, { type: "session.delete", sessionId: "s" }, { type: "terminal.input", sessionId: "s" },
+  ])("refuses $type", (command) => {
+    expect(() => assertPhoneCommand(command)).toThrow(PhoneScopeError);
+  });
+  it("allows a one-off approval but refuses saving a permission rule", () => {
+    expect(() => assertPhoneCommand({ type: "approval.respond", sessionId: "s", approvalId: "a", allow: true })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "approval.respond", sessionId: "s", approvalId: "a", allow: true, remember: { scope: "session" } }))
+      .toThrow(/permission rule/);
+  });
+});

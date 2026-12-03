@@ -1,2 +1,55 @@
-# moguri-mobile-client
-Moguri mobile web client via Tailscale Serve.
+# Moguri mobile client
+
+Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your phone. A small installable web app (PWA) for Android and iOS that talks to your own running Moguri through its scoped **phone gateway**, reached privately over [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve).
+
+> **Status: development preview.** The client is built and tested against a fake gateway. The real phone gateway (pairing, device credentials, scope enforcement) is the next step in `moguri-dev/moguri-sdk`, so you cannot pair with a real Moguri yet. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
+
+## What it does
+
+- **Inbox first:** questions, approvals and errors that need you.
+- **Sessions** in the desktop's priority order.
+- **Chat:** read the conversation, send a prompt, steer or queue while work runs, send a queued prompt now, **Stop**.
+- **Answer** structured questions (single or batched) and **allow or deny** one tool call.
+- Dark and light themes follow the phone. Works one-handed with 44 px touch targets.
+
+What a paired phone can and cannot do: [docs/threat-model.md](docs/threat-model.md).
+
+## Setup (once the gateway ships)
+
+1. In Moguri on your computer: **Settings → Integrations → Phone**, turn the gateway on and add your Tailscale login to the allowlist.
+2. Expose it on your tailnet only: `tailscale serve --bg <phone port>` (Moguri shows the exact command; it never runs it for you and never uses Funnel).
+3. On the phone (on the same tailnet), open the QR code from **Pair a phone**, or open `https://<device>.<tailnet>.ts.net` and type the code.
+4. Add to Home Screen to install.
+
+## Development
+
+Needs Node 26 and a GitHub token with `read:packages` (for `@moguri-dev/sdk` from GitHub Packages) in `~/.npmrc` or `NODE_AUTH_TOKEN`.
+
+```sh
+npm ci
+npm run dev:fake      # build, then serve dist/ and a fake gateway on http://127.0.0.1:8787 (pairing code TEST-CODE)
+# or, with hot reload:
+npm run fake-gateway  # terminal 1
+npm run dev           # terminal 2, proxies /phone to the fake gateway (override with MOGURI_PHONE_GATEWAY)
+```
+
+| Command | What it does |
+| --- | --- |
+| `npm run typecheck` | TypeScript checks |
+| `npm run build` | Typecheck and build `dist/` |
+| `npm test` | Unit and integration tests against the fake gateway |
+| `npm run test:e2e` | Build, then Playwright on Pixel 7 and iPhone-sized Chromium |
+| `npm run icons` | Re-render the PWA PNG icons from `public/icon.svg` |
+| `npm audit --audit-level=moderate` | Dependency audit |
+
+The fake gateway (`scripts/fake-gateway/`) uses generated, fictional fixtures only. It implements [docs/gateway-contract.md](docs/gateway-contract.md).
+
+## Docs
+
+- [Gateway contract](docs/gateway-contract.md): routes, auth, command scope, replay rules
+- [Phase 0 spike and decision](docs/phase-0-spike.md): Tailscale Serve first, relay later; what is still unmeasured
+- [Threat model](docs/threat-model.md)
+
+## License
+
+MIT, see [LICENSE.md](LICENSE.md).
