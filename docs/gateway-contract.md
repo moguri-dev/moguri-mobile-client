@@ -1,17 +1,18 @@
 # Phone gateway contract
 
-The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is Phase 1 of moguri-dev/moguri-mobile-client#3 and belongs in `moguri-dev/moguri-sdk`. This document is the contract the client in this repository is built and tested against; `scripts/fake-gateway/` implements it with generated fixtures.
+The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decision D86, protocol 127, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
 
 ## Topology
 
 ```
 phone (PWA) ──HTTPS──▶ Tailscale Serve (https://<device>.<tailnet>.ts.net)
-                         └─▶ 127.0.0.1:<phone port>  phone gateway (off by default, per profile)
+                         └─▶ 127.0.0.1:47821 (default)  phone gateway (off by default)
                                 └─▶ local Moguri service (same SDK command path, same event stream)
 ```
 
 - The gateway serves the built PWA at `/` and the API under `/phone/v1/`. One origin keeps the device credential same-origin.
-- It listens on `127.0.0.1` only. Moguri never enables Tailscale Funnel or any public exposure; running `tailscale serve` is an explicit user action.
+- It listens on `127.0.0.1` only. Moguri never enables Tailscale Funnel or any public exposure; the user runs the command Moguri shows, for example `tailscale serve --bg --https=443 http://127.0.0.1:47821`.
+- Settings (on/off, port, allowed Tailscale logins) are root-owned; each pairing code and device is bound to the profile that issued it.
 
 ## Authentication
 
@@ -22,7 +23,7 @@ Every request after pairing carries:
 | `Authorization` | `Bearer <device token>` |
 | `X-Moguri-Profile` | the profile the device was paired with |
 
-The real gateway also requires the request to come through Serve with a `Tailscale-User-Login` on the user's allowlist. Identity headers alone are never enough (any local process can forge them on loopback), and a device token alone is not enough either.
+Serve also adds `Tailscale-User-Login`; the gateway requires it on every `/phone/v1/*` request (including pairing), requires it to be on the allowlist, and requires it to match the login the device was paired with. Identity headers alone are never enough (any local process can forge them on loopback), and a device token alone is not enough either. Cross-site `Origin` headers are refused. The phone app never sets these headers itself.
 
 ## Routes
 
@@ -30,7 +31,7 @@ The data routes mirror the local service's `/v1` routes, so the client reuses `M
 
 | Method and path | Body | Reply |
 | --- | --- | --- |
-| `POST /phone/v1/pair` | `{ code: "ABCD-1234", deviceName, protocolVersion }` | `{ deviceId, token, profileId, protocolVersion }`. Codes are one-time and short-lived. |
+| `POST /phone/v1/pair` | `{ code: "ABCD-2345", deviceName, protocolVersion }` | `{ deviceId, token, profileId, protocolVersion }`. Codes are one-time and short-lived. |
 | `GET /phone/v1/snapshot` | none | `Snapshot` (same shape as the service) |
 | `POST /phone/v1/commands` | `CommandEnvelope` | `CommandResult`, or `403 phone_scope` for any command outside the scope below |
 | `POST /phone/v1/command-receipt` | `CommandEnvelope` | `{ status: "committed", result }`, `{ status: "pending" }` or `{ status: "unknown" }` |
@@ -42,7 +43,9 @@ Errors use the service's shape: `{ "error": { "code": "...", "message": "..." } 
 | Code | Status | Meaning for the client |
 | --- | --- | --- |
 | `device_unknown`, `device_revoked` | 401 | Credential is dead. Forget it and show pairing again. |
-| `device_profile` | 403 | Token belongs to another profile. Forget it. |
+| `device_profile`, `device_identity` | 403 | Token belongs to another profile or Tailscale user. Forget it. |
+| `identity_not_allowed`, `origin_denied` | 403 | Not reached through Serve by an allowed login. Keep the credential; show the error. |
+| `protocol_mismatch` | 409 | Update the phone app or Moguri. |
 | `pairing_code`, `pairing_expired` | 403 | Ask for a new code. |
 | `phone_scope` | 403 | Command outside the phone scope. Never retried. |
 | `revision_conflict`, `question_closed`, `approval_resolved` | 409 | Another client acted first; nothing was applied. |

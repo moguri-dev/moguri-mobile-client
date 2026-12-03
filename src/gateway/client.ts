@@ -4,7 +4,7 @@ import { GATEWAY_PREFIX } from "./pairing.ts";
 import { assertPhoneCommand } from "./scope.ts";
 
 /** Gateway error codes that mean this device credential will never work again. */
-export const REVOKED_CODES = new Set(["device_revoked", "device_unknown", "device_profile"]);
+export const REVOKED_CODES = new Set(["device_revoked", "device_unknown", "device_profile", "device_identity"]);
 
 export function gatewayConnection(origin: string, credential: DeviceCredential): Connection {
   const url = new URL(origin);
