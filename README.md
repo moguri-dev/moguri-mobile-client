@@ -50,6 +50,14 @@ The fake gateway (`scripts/fake-gateway/`) uses generated, fictional fixtures on
 - [Phase 0 spike and decision](docs/phase-0-spike.md): Tailscale Serve first, relay later; what is still unmeasured
 - [Threat model](docs/threat-model.md)
 
+## Releasing
+
+The Moguri desktop app bundles this client from the `@moguri-dev/mobile-client`
+package on GitHub Packages, which ships only the built `dist/`. To release, bump
+`version` in `package.json` through a PR, then push a matching `vX.Y.Z` tag on
+`main`. `.github/workflows/release.yml` builds, tests, checks the tarball with
+`npm run verify:package` and publishes it.
+
 ## License
 
 MIT, see [LICENSE.md](LICENSE.md).

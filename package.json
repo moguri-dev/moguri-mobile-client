@@ -1,9 +1,18 @@
 {
   "name": "@moguri-dev/mobile-client",
   "version": "0.1.0",
-  "private": true,
   "license": "MIT",
-  "description": "Moguri mobile web client (PWA) for steering sessions from a phone through the scoped phone gateway.",
+  "description": "Moguri mobile web client (PWA) for steering sessions from a phone through the scoped phone gateway. Ships the built static client in dist/.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/moguri-dev/moguri-mobile-client.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "files": [
+    "dist"
+  ],
   "type": "module",
   "engines": {
     "node": ">=26.4.0 <27"
@@ -17,14 +26,11 @@
     "test:e2e": "npm run build && playwright test",
     "fake-gateway": "node --import tsx scripts/fake-gateway.ts",
     "icons": "node --import tsx scripts/generate-icons.ts",
-    "dev:fake": "npm run build && node --import tsx scripts/fake-gateway.ts --serve-dist"
-  },
-  "dependencies": {
-    "@moguri-dev/sdk": "0.32.0",
-    "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "dev:fake": "npm run build && node --import tsx scripts/fake-gateway.ts --serve-dist",
+    "verify:package": "node scripts/verify-package.mjs"
   },
   "devDependencies": {
+    "@moguri-dev/sdk": "0.32.0",
     "@playwright/test": "1.64.1",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.14",
@@ -34,6 +40,8 @@
     "@types/ws": "8.18.2",
     "@vitejs/plugin-react": "6.1.2",
     "jsdom": "31.0.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.3.4",
