@@ -2,7 +2,7 @@
 
 Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your phone. A small installable web app (PWA) for Android and iOS that talks to your own running Moguri through its scoped **phone gateway**, reached privately over [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve).
 
-> **Status: development preview.** The client is built and tested against a fake gateway. The real phone gateway (pairing, device credentials, scope enforcement) is the next step in `moguri-dev/moguri-sdk`, so you cannot pair with a real Moguri yet. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
+> **Status: development preview.** The real phone gateway (pairing, device credentials, scope enforcement) shipped in moguri-dev/moguri-sdk#32; this client pins `@moguri-dev/sdk` 0.32.6 (protocol 129). Tests run against a fake gateway that implements the same contract. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
 
 ## What it does
 
@@ -14,12 +14,29 @@ Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your pho
 
 What a paired phone can and cannot do: [docs/threat-model.md](docs/threat-model.md).
 
-## Setup (once the gateway ships)
+## Setup
 
-1. In Moguri on your computer: **Settings → Integrations → Phone**, turn the gateway on and add your Tailscale login to the allowlist.
-2. Expose it on your tailnet only: `tailscale serve --bg <phone port>` (Moguri shows the exact command; it never runs it for you and never uses Funnel).
-3. On the phone (on the same tailnet), open the QR code from **Pair a phone**, or open `https://<device>.<tailnet>.ts.net` and type the code.
-4. Add to Home Screen to install.
+You need [Tailscale](https://tailscale.com) on the computer running Moguri and on the phone, both logged in to the same tailnet, with MagicDNS and HTTPS certificates on. The gateway listens on `127.0.0.1:47821` by default; Moguri never runs `tailscale serve` for you and never uses Funnel.
+
+### Desktop app
+
+1. Open **Settings → Integrations → Phone**.
+2. Under **Allowed Tailscale logins**, add your login (for example `you@example.com`) and click **Add**.
+3. Tick **Let paired phones reach Moguri**.
+4. Under **Expose it on your tailnet**, copy the command and run it once in Terminal, for example `tailscale serve --bg --https=443 http://127.0.0.1:47821`.
+5. Click **Pair a phone**. It shows a code that works once, for five minutes.
+6. On the phone, open `https://<computer>.<tailnet>.ts.net` (`tailscale serve status` shows it), type the code, then Add to Home Screen.
+
+**Paired phones** lists each device; **Unpair** revokes it at once.
+
+### TUI
+
+1. Allow your login and turn the gateway on: `/phone allow you@example.com`, then `/phone on`.
+2. Run `/phone status` and run the `tailscale serve` command it shows once in a shell, for example `tailscale serve --bg --https=443 http://127.0.0.1:47821`.
+3. Run `/phone pair`. It prints a code that works once, for five minutes.
+4. On the phone, open `https://<computer>.<tailnet>.ts.net`, type the code, then Add to Home Screen.
+
+`/phone devices` lists paired phones and `/phone revoke DEVICE_ID` revokes one at once. The gateway serves this app from an installed Moguri desktop app; on a machine with only the TUI, set `MOGURI_PHONE_CLIENT_DIR` to a built copy of this client (`npm run build`, then the `dist` folder) before Moguri starts its service, or the phone sees a placeholder page.
 
 ## Development
 
