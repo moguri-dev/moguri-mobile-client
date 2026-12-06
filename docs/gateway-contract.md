@@ -11,7 +11,7 @@ phone (PWA) ──HTTPS──▶ Tailscale Serve (https://<device>.<tailnet>.ts.
 ```
 
 - The gateway serves the built PWA at `/` and the API under `/phone/v1/`. One origin keeps the device credential same-origin.
-- It listens on `127.0.0.1` only. Moguri never enables Tailscale Funnel or any public exposure; the user runs the command Moguri shows, for example `tailscale serve --bg --https=443 http://127.0.0.1:47821`.
+- It listens on `127.0.0.1` only. Moguri never enables Tailscale Funnel or any public exposure; the user runs the command Moguri shows (in the desktop app under **Settings → Integrations → Phone**, in the TUI with `/phone status`), for example `tailscale serve --bg --https=443 http://127.0.0.1:47821`.
 - Settings (on/off, port, allowed Tailscale logins) are root-owned; each pairing code and device is bound to the profile that issued it.
 
 ## Authentication
