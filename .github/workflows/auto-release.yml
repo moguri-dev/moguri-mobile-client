@@ -1,0 +1,42 @@
+name: Auto release
+# A merge to main whose package.json version has no vX.Y.Z tag yet is tagged and published. Version bumps still go
+# through a reviewed PR; only the tag push is automatic. The phone gateway compares SDK protocol versions, so a client
+# release must follow every desktop SDK protocol bump.
+on:
+  push:
+    branches: [main]
+permissions: {}
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+jobs:
+  tag:
+    name: Tag an untagged version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - name: Tag and dispatch the Release workflow
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          tag="v$version"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::package.json version $version is not SemVer."; exit 1; }
+          git fetch --quiet --tags origin
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "$tag already exists; nothing to release."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" "$GITHUB_SHA" -m "Release $version"
+          git push --quiet origin "refs/tags/$tag"
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag" -f "tag=$tag"
+          echo "Tagged $tag at ${GITHUB_SHA::12} and dispatched the Release workflow."
