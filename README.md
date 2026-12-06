@@ -54,9 +54,12 @@ The fake gateway (`scripts/fake-gateway/`) uses generated, fictional fixtures on
 
 The Moguri desktop app bundles this client from the `@moguri-dev/mobile-client`
 package on GitHub Packages, which ships only the built `dist/`. To release, bump
-`version` in `package.json` through a PR, then push a matching `vX.Y.Z` tag on
-`main`. `.github/workflows/release.yml` builds, tests, checks the tarball with
-`npm run verify:package` and publishes it.
+`version` in `package.json` through a PR and merge it. On merge,
+`.github/workflows/auto-release.yml` tags any version that has no `vX.Y.Z` tag yet
+and dispatches `.github/workflows/release.yml`, which builds, tests, checks the
+tarball with `npm run verify:package` and publishes it. Pushing a tag by hand
+still works. Bump the client's `@moguri-dev/sdk` pin with every desktop SDK
+protocol change: the phone gateway refuses pairing when protocol versions differ.
 
 ## License
 
