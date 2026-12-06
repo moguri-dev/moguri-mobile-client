@@ -22,10 +22,10 @@ export function PairScreen({ origin, notice, onPaired }: { origin: string; notic
       <img src="/icon.svg" alt="" width="96" height="77" />
       <h1>Pair this phone with Moguri</h1>
       {notice && <p className="notice" role="status">{notice}</p>}
-      <p>On your computer, open Moguri and choose <strong>Settings → Integrations → Phone</strong>, then <strong>Pair a phone</strong>. Scan the QR code or type the code it shows. Codes expire after a few minutes and work once.</p>
+      <p>On your computer, run <strong>/phone pair</strong> in Moguri (or use <strong>Settings → Integrations → Phone</strong> once your Moguri has it), then type the code it shows. Codes expire after five minutes and work once.</p>
       <form onSubmit={submit}>
         <label>Pairing code
-          <input value={code} onChange={(event) => setCode(event.target.value)} autoComplete="one-time-code" autoCapitalize="characters" inputMode="text" placeholder="ABCD-1234" required />
+          <input value={code} onChange={(event) => setCode(event.target.value)} autoComplete="one-time-code" autoCapitalize="characters" inputMode="text" placeholder="ABCD-2345" required />
         </label>
         <label>Name for this phone
           <input value={name} onChange={(event) => setName(event.target.value)} maxLength={64} />

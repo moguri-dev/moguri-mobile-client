@@ -2,7 +2,7 @@
 
 Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your phone. A small installable web app (PWA) for Android and iOS that talks to your own running Moguri through its scoped **phone gateway**, reached privately over [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve).
 
-> **Status: development preview.** The client is built and tested against a fake gateway. The real phone gateway (pairing, device credentials, scope enforcement) is the next step in `moguri-dev/moguri-sdk`, so you cannot pair with a real Moguri yet. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
+> **Status: development preview.** The client is tested against a fake gateway. The real phone gateway (pairing, device credentials, scope enforcement) is in review in moguri-dev/moguri-sdk#32 (protocol 127); this client will pin the SDK release that ships it. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
 
 ## What it does
 
@@ -16,9 +16,9 @@ What a paired phone can and cannot do: [docs/threat-model.md](docs/threat-model.
 
 ## Setup (once the gateway ships)
 
-1. In Moguri on your computer: **Settings → Integrations → Phone**, turn the gateway on and add your Tailscale login to the allowlist.
-2. Expose it on your tailnet only: `tailscale serve --bg <phone port>` (Moguri shows the exact command; it never runs it for you and never uses Funnel).
-3. On the phone (on the same tailnet), open the QR code from **Pair a phone**, or open `https://<device>.<tailnet>.ts.net` and type the code.
+1. In Moguri on your computer, allow your Tailscale login and turn the gateway on: `/phone allow you@example.com`, then `/phone on`.
+2. Expose it on your tailnet only with the command `/phone status` shows, for example `tailscale serve --bg --https=443 http://127.0.0.1:47821`. Moguri never runs it and never uses Funnel.
+3. Run `/phone pair`. On the phone (on the same tailnet), open `https://<device>.<tailnet>.ts.net` and type the code.
 4. Add to Home Screen to install.
 
 ## Development
