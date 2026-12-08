@@ -27,6 +27,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   const receipts = new Map<string, unknown>();
   const commands: CommandRecord[] = [];
   const sockets = new Map<WebSocket, Device>();
+  let snapshotReads = 0, droppedSnapshots = 0, droppedReplies = 0, pendingReceipts = 0, snapshotGate: Promise<void> = Promise.resolve();
 
   const send = (response: ServerResponse, status: number, body: unknown) => {
     response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -156,11 +157,17 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         return send(response, 200, { deviceId: device.id, token: device.token, profileId: device.profileId, protocolVersion: PROTOCOL_VERSION });
       }
       const device = authenticate(bearer(request), header(request, "x-moguri-profile"));
-      if (request.method === "GET" && url.pathname === "/phone/v1/snapshot") return send(response, 200, snapshot);
+      if (request.method === "GET" && url.pathname === "/phone/v1/snapshot") {
+        snapshotReads++;
+        if (droppedSnapshots > 0) { droppedSnapshots--; request.socket.destroy(); return; }
+        await snapshotGate;
+        return send(response, 200, snapshot);
+      }
       if (request.method === "POST" && url.pathname === "/phone/v1/device/revoke") { revoke(device.id); return send(response, 200, { revoked: true }); }
       if (request.method === "POST" && url.pathname === "/phone/v1/command-receipt") {
         const body = await readJson(request) as { id?: string } | null;
         const result = body?.id ? receipts.get(body.id) : undefined;
+        if (result && pendingReceipts > 0) { pendingReceipts--; return send(response, 200, { status: "pending" }); }
         return send(response, 200, result ? { status: "committed", result } : { status: "unknown" });
       }
       if (request.method === "POST" && url.pathname === "/phone/v1/commands") {
@@ -173,6 +180,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         const result = { id: envelope.id, ...(apply(device, envelope.command) as object) };
         receipts.set(envelope.id, result);
         commands.push({ id: envelope.id, deviceId: device.id, command: envelope.command });
+        if (droppedReplies > 0) { droppedReplies--; request.socket.destroy(); return; }
         return send(response, 200, result);
       }
       throw new GatewayError(404, "not_found", "No such gateway route.");
@@ -232,6 +240,15 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     newPairingCode: (code: string, ttlMs = 10 * 60_000) => { pairing = { code, expiresAt: Date.now() + ttlMs }; },
     revoke,
     liveSockets: () => sockets.size,
+    snapshotReads: () => snapshotReads,
+    /** Holds every snapshot reply, like a large profile on a slow link, until the returned function is called. */
+    holdSnapshots: () => { const gate = Promise.withResolvers<void>(); snapshotGate = gate.promise; return gate.resolve; },
+    /** Cuts the connection on the next snapshot reads. */
+    dropSnapshots: (count: number) => { droppedSnapshots = count; },
+    /** Applies the next command but loses its reply; its receipt then reads "pending" the given number of times. */
+    dropNextReply: (pending = 0) => { droppedReplies = 1; pendingReceipts = pending; },
+    /** Streams unrelated events, like a running session does. */
+    streamEvents: (count: number) => { for (let index = 0; index < count; index++) emit("tool.output", snapshot.sessions[0] ?? null, { text: "." }); },
     close: () => new Promise<void>((resolve, reject) => {
       for (const socket of sockets.keys()) socket.terminate();
       wss.close();

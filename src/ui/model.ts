@@ -1,4 +1,4 @@
-import { compareSessionPriority, inboxAttention, sessionIndicator, sessionTitle, type Attention, type Session, type Snapshot, type ToolCall, type UserQuestion } from "@moguri-dev/sdk";
+import { compareSessionPriority, inboxAttention, sessionIndicator, sessionTitle, type Attention, type PublicMessage, type Session, type Snapshot, type ToolCall, type UserQuestion } from "@moguri-dev/sdk";
 
 export interface SessionRow { session: Session; project: string | null; title: string; indicator: ReturnType<typeof sessionIndicator>; needsYou: boolean }
 
@@ -34,6 +34,30 @@ export function openQuestions(snapshot: Snapshot, sessionId: string): UserQuesti
 }
 
 export const isBusy = (session: Session): boolean => session.turnId !== null && (session.status === "running" || session.status === "stopping");
+
+export type ConversationItem = { kind: "message"; message: PublicMessage } | { kind: "tools"; id: string; steps: PublicMessage[] };
+
+/** Spoken messages, with each run of tool results between them folded into one item. An assistant message's own calls repeat as those results. */
+export function conversationItems(messages: readonly PublicMessage[]): ConversationItem[] {
+  const items: ConversationItem[] = [];
+  for (const message of messages) {
+    const last = items.at(-1);
+    if (message.role !== "tool") { if (message.text.trim()) items.push({ kind: "message", message }); }
+    else if (last?.kind === "tools") last.steps.push(message);
+    else items.push({ kind: "tools", id: message.id, steps: [message] });
+  }
+  return items;
+}
+
+/** What a tool did, such as its command or file, rather than the tool's name. */
+export function toolSummary(step: PublicMessage): string {
+  const call = step.toolCalls?.[0];
+  if (!call) return "Tool step";
+  const detail = ["description", "command", "file_path", "path", "pattern", "query", "url"].map((key) => call.arguments[key])
+    .find((value): value is string => typeof value === "string" && value.trim() !== "");
+  const line = detail?.trim().split("\n", 1)[0] ?? call.name;
+  return line.length > 120 ? `${line.slice(0, 120)}…` : line;
+}
 
 export function describeTool(call: ToolCall): string {
   const args = Object.entries(call.arguments).slice(0, 4)

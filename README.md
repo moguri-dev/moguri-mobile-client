@@ -11,7 +11,7 @@ Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your pho
 - **Inbox first:** questions, approvals and errors that need you.
 - **Sessions** in the desktop's priority order, with the project name before each title.
 - **New session** in an existing project or as a free chat. The real gateway does not allow this yet (checked up to `@moguri-dev/sdk` 0.32.10); until it does, the app shows its refusal.
-- **Chat:** read the conversation, send a prompt, steer or queue while work runs, send a queued prompt now, **Stop**.
+- **Chat:** read the conversation with Markdown and links (tool calls fold into steps you can open), send a prompt, steer or queue while work runs, send a queued prompt now, **Stop**.
 - **Answer** structured questions (single or batched) and **allow or deny** one tool call.
 - Dark and light themes follow the phone. Works one-handed with 44 px touch targets.
 

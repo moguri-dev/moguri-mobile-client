@@ -49,10 +49,26 @@ label { display: grid; gap: 6px; margin-bottom: 12px; }
 .banner.offline { color: var(--danger); }
 .messages { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .message { padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); max-width: 92%; overflow-wrap: anywhere; }
-.message p { margin: 0; white-space: pre-wrap; }
+.message { min-width: 0; }
 .message.user { justify-self: end; background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
-.message.notice, .message.tool { color: var(--muted); font-size: .85rem; }
-.message .tool { color: var(--muted); font-size: .85rem; margin-top: 4px; }
+.message.user p { white-space: pre-wrap; }
+.message.notice { color: var(--muted); font-size: .85rem; }
+.rich > * { margin: 0 0 8px; }
+.rich > :last-child { margin-bottom: 0; }
+.rich :is(h1, h2, h3, h4, h5, h6) { font-size: 1.05rem; }
+.rich :is(ul, ol) { padding-left: 1.4em; }
+.rich a { color: var(--accent); overflow-wrap: anywhere; }
+.rich code { font-size: .85em; padding: 1px 4px; border-radius: 4px; background: var(--border); }
+.rich pre { padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); overflow-x: auto; overflow-wrap: normal; }
+.rich pre code { padding: 0; background: none; }
+.rich blockquote { border-left: 3px solid var(--border); padding-left: 10px; color: var(--muted); }
+.rich .table { overflow-x: auto; }
+.rich table { border-collapse: collapse; font-size: .85rem; overflow-wrap: normal; }
+.rich :is(th, td) { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
+.steps { min-width: 0; color: var(--muted); font-size: .85rem; }
+.steps summary { min-height: 44px; line-height: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.steps p { margin: 4px 0; overflow-wrap: anywhere; }
+.steps pre { margin: 0 0 8px; padding: 8px; border-radius: 8px; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 .card { margin-top: 12px; padding: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); }
 .card.attention { border-color: var(--attention); }
 .card pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; max-height: 200px; overflow: auto; }

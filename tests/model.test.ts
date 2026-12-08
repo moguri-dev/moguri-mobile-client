@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inboxEntries, openQuestions, projectName, sessionRows } from "../src/ui/model.ts";
+import { conversationItems, inboxEntries, openQuestions, projectName, sessionRows, toolSummary } from "../src/ui/model.ts";
 import { fixtureSnapshot } from "../scripts/fake-gateway/fixtures.ts";
 
 describe("view model", () => {
@@ -19,6 +19,10 @@ describe("view model", () => {
     expect(inboxEntries(snapshot).map((entry) => entry.project)).toEqual(["sample-project", "sample-project"]);
     expect(projectName(snapshot, { projectId: null })).toBeNull();
     expect(projectName(snapshot, { projectId: "project-removed" })).toBeNull();
+  });
+  it("folds tool results between messages and names what each step did", () => {
+    const items = conversationItems(fixtureSnapshot().sessions.find((session) => session.id === "session-done")!.messages);
+    expect(items.map((item) => item.kind === "tools" ? item.steps.map(toolSummary) : item.message.id)).toEqual(["m5a", ["wc -l README.md", "npm run lint"], "m5"]);
   });
   it("finds only open questions of one session", () => {
     expect(openQuestions(fixtureSnapshot(), "session-question").map((question) => question.id)).toEqual(["question-1"]);

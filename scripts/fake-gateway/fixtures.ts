@@ -36,7 +36,16 @@ export function fixtureSnapshot(): Snapshot {
       messages: [{ id: "m4", turnId: "turn-r", role: "user", text: "Draft notes for the sample release.", timestamp: at(4) }],
     }),
     session("session-done", "Tidy the demo README", { status: "completed", completedAt: at(5),
-      messages: [{ id: "m5", turnId: "turn-d", role: "assistant", text: "Done. The README is tidier.", timestamp: at(6) }] }),
+      messages: [
+        { id: "m5a", turnId: "turn-d", role: "assistant", text: "Let me check the **README**.", timestamp: at(5), toolCalls: [{ id: "call-d1", name: "bash", arguments: { command: "wc -l README.md" } }] },
+        { id: "call-d1", turnId: "turn-d", role: "tool", text: "42 README.md", timestamp: at(5), outcome: "completed", toolCalls: [{ id: "call-d1", name: "bash", arguments: { command: "wc -l README.md" } }] },
+        { id: "m5b", turnId: "turn-d", role: "assistant", text: "", timestamp: at(5), toolCalls: [{ id: "call-d2", name: "bash", arguments: { command: "npm run lint" } }] },
+        { id: "call-d2", turnId: "turn-d", role: "tool", text: "No problems found.", timestamp: at(5), outcome: "completed", toolCalls: [{ id: "call-d2", name: "bash", arguments: { command: "npm run lint" } }] },
+        { id: "m5", turnId: "turn-d", role: "assistant", timestamp: at(6), text: [
+          "## Done", "", "The README is tidier. See [the sample guide](https://example.com/guide), https://example.com/plain and [the file](README.md).", "",
+          "- Shorter intro", "- Working `npm` commands", "", "| Section | Lines |", "| --- | --- |", "| Setup | 12 |", "", "```sh", "npm run demo", "```", "", "<b>raw</b> ![logo](https://example.com/logo.png)",
+        ].join("\n") },
+      ] }),
   ];
   const questions: UserQuestion[] = [{
     id: "question-1", sessionId: "session-question", projectId: "project-sample", workspaceId: null, turnId: "turn-q", stepId: "s", callId: "c",

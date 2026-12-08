@@ -71,4 +71,13 @@ Everything else is refused, including settings, permissions, policy, credentials
 ## Provenance and replay
 
 - The gateway records every accepted command with the paired `deviceId` as an actual-user action. It never overrides hard policy.
-- Commands are never replayed. A reconnect reads a fresh snapshot and resumes events from the last cursor. If a command's reply is lost, the SDK client reads its exact receipt instead of resending it.
+- Commands are never replayed. A reconnect reads a fresh snapshot and resumes events from the last cursor. If a command's reply is lost, the client reads its exact receipt instead of resending it, and re-reads a `pending` one for up to 30 seconds.
+
+## Slow links
+
+Events carry no state, so each one calls for a full snapshot, which can be large. [`PhoneClient`](../src/gateway/client.ts) keeps that from blocking you:
+
+- While connected, it waits between snapshot reads for as long as the last one took (250 ms to 10 s). An action you take, other than typing, reads at once.
+- A snapshot read may take 45 seconds. One failed read while the event stream is live keeps the last snapshot and reads again; a second one in a row shows the app as offline.
+- Sending or queuing a prompt finishes with the gateway's reply, not with the next snapshot. Slash commands still wait for the snapshot.
+- After 15 seconds in the background, or when the network returns, it opens a new event stream.

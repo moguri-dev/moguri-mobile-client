@@ -69,6 +69,41 @@ for (const { choice, projectId } of [{ choice: "sample-project", projectId: "pro
   });
 }
 
+test("renders Markdown and links, and folds tool calls into steps", async ({ page }) => {
+  await pair(page);
+  await page.getByRole("tab", { name: "Sessions" }).click();
+  await page.getByRole("button", { name: /Tidy the demo README/ }).click();
+  const conversation = page.getByLabel("Conversation");
+  await expect(conversation.getByRole("heading", { name: "Done" })).toBeVisible();
+  await expect(conversation.getByRole("cell", { name: "Setup" })).toBeVisible();
+  const guide = conversation.getByRole("link", { name: "the sample guide" });
+  await expect(guide).toHaveAttribute("href", "https://example.com/guide");
+  await expect(guide).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(conversation.getByRole("link", { name: "https://example.com/plain" })).toBeVisible();
+  await expect(conversation.getByRole("link", { name: "the file" })).toHaveCount(0);
+  await expect(conversation.locator("b, img")).toHaveCount(0);
+  await expect(conversation.getByText("bash")).toHaveCount(0);
+  await conversation.getByText("2 steps").click();
+  await expect(conversation.getByText("npm run lint")).toBeVisible();
+  await expect(conversation.getByText("42 README.md")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("queues a prompt while snapshots are slow", async ({ page }) => {
+  await pair(page);
+  await page.getByRole("tab", { name: "Sessions" }).click();
+  await page.getByRole("button", { name: /Draft release notes/ }).click();
+  const release = gateway.holdSnapshots();
+  try {
+    await page.getByRole("textbox", { name: "Prompt" }).fill("Then update the changelog.");
+    await page.getByRole("button", { name: "Queue", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Prompt" })).toHaveValue("");
+    await expect(page.getByText("Sending…")).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  } finally { release(); }
+  await expect(page.getByRole("region", { name: "Queued prompts" }).getByText("Then update the changelog.")).toBeVisible();
+});
+
 test("keeps the project list open and explains why when Moguri refuses a new session", async ({ page }) => {
   await pair(page);
   const message = "A paired phone cannot send \"session.create\". Use Moguri on your computer for that.";

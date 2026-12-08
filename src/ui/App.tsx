@@ -8,6 +8,7 @@ import { NewSession } from "./NewSession.tsx";
 import { PairScreen } from "./PairScreen.tsx";
 import { SessionList } from "./SessionList.tsx";
 import { SessionScreen } from "./SessionScreen.tsx";
+import { useResume } from "./hooks.ts";
 import { inboxEntries } from "./model.ts";
 
 export function App() {
@@ -30,6 +31,7 @@ function Connected({ origin, credential, onForget }: { origin: string; credentia
     client.connect().catch((failure: unknown) => console.error("Initial gateway connection failed; the client keeps retrying.", failure));
     return () => client.disconnect();
   }, [client, onForget]);
+  useResume(() => { client.resume().catch((failure: unknown) => console.error("Reconnecting after a pause failed; the client keeps retrying.", failure)); });
   const session = sessionId ? snapshot?.sessions.find((candidate) => candidate.id === sessionId) ?? null : null;
   const banner = status !== "connected" && (
     <p className={status === "connecting" ? "banner" : "banner offline"} role="status">
