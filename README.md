@@ -1,8 +1,10 @@
 # Moguri mobile client
 
+![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
+
 Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your phone. A small installable web app (PWA) for Android and iOS that talks to your own running Moguri through its scoped **phone gateway**, reached privately over [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve).
 
-> **Status: development preview.** The real phone gateway (pairing, device credentials, scope enforcement) shipped in moguri-dev/moguri-sdk#32; this client pins `@moguri-dev/sdk` 0.32.9 (protocol 130). Tests run against a fake gateway that implements the same contract. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
+> **Status: alpha.** The real phone gateway (pairing, device credentials, scope enforcement) shipped in moguri-dev/moguri-sdk#32; this client pins `@moguri-dev/sdk` 0.32.9 (protocol 130). Tests run against a fake gateway that implements the same contract. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
 
 ## What it does
 
