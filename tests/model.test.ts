@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inboxEntries, openQuestions, sessionRows } from "../src/ui/model.ts";
+import { inboxEntries, openQuestions, projectName, sessionRows } from "../src/ui/model.ts";
 import { fixtureSnapshot } from "../scripts/fake-gateway/fixtures.ts";
 
 describe("view model", () => {
@@ -12,6 +12,13 @@ describe("view model", () => {
     expect(inboxEntries(fixtureSnapshot()).map((entry) => [entry.attention.reason, entry.title])).toEqual([
       ["approval", "Run the fixture test suite"], ["question", "Rename the sample widget"],
     ]);
+  });
+  it("names the project of each session and leaves free chats without one", () => {
+    const snapshot = fixtureSnapshot();
+    expect(sessionRows(snapshot).map((row) => row.project)).toEqual(Array(4).fill("sample-project"));
+    expect(inboxEntries(snapshot).map((entry) => entry.project)).toEqual(["sample-project", "sample-project"]);
+    expect(projectName(snapshot, { projectId: null })).toBeNull();
+    expect(projectName(snapshot, { projectId: "project-removed" })).toBeNull();
   });
   it("finds only open questions of one session", () => {
     expect(openQuestions(fixtureSnapshot(), "session-question").map((question) => question.id)).toEqual(["question-1"]);

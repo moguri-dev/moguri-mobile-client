@@ -34,6 +34,8 @@ label { display: grid; gap: 6px; margin-bottom: 12px; }
 .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .row { width: 100%; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; }
 .row .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: .8rem; font-weight: 400; }
+.option { width: 100%; text-align: left; overflow-wrap: anywhere; }
 .list .unread .title { font-weight: 600; }
 .list .read { opacity: .7; }
 .badge { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: var(--border); margin-left: 6px; }

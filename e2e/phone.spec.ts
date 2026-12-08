@@ -20,8 +20,8 @@ test("pairs from the QR link and lists what needs you", async ({ page }) => {
   await pair(page);
   expect(new URL(page.url()).hash).toBe("");
   const inbox = page.getByRole("region", { name: "Inbox" });
-  await expect(inbox.getByRole("button", { name: /Approval Run the fixture test suite/ })).toBeVisible();
-  await expect(inbox.getByRole("button", { name: /Question Rename the sample widget/ })).toBeVisible();
+  await expect(inbox.getByRole("button", { name: /Approval sample-project Run the fixture test suite/ })).toBeVisible();
+  await expect(inbox.getByRole("button", { name: /Question sample-project Rename the sample widget/ })).toBeVisible();
   await page.getByRole("tab", { name: "Sessions" }).click();
   await expect(page.getByRole("list", { name: "Sessions" }).getByRole("listitem")).toHaveCount(4);
 });
@@ -52,6 +52,31 @@ test("steers, sends a queued prompt now and stops", async ({ page }) => {
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByText("Session stopped")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+});
+
+for (const { choice, projectId } of [{ choice: "sample-project", projectId: "project-sample" }, { choice: "Free chat", projectId: null }]) {
+  test(`starts a new session: ${choice}`, async ({ page }) => {
+    await pair(page);
+    await page.getByRole("button", { name: "New session" }).click();
+    await page.getByRole("list", { name: "Where to start" }).getByRole("button", { name: choice }).click();
+    await expect(page.getByRole("heading", { name: projectId ? "sample-project New session" : "New session", exact: true })).toBeVisible();
+    await page.getByRole("textbox", { name: "Prompt" }).fill("Plan the demo.");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByLabel("Conversation").getByText("Plan the demo.")).toBeVisible();
+    expect(gateway.commands[0]?.command).toEqual({ type: "session.create", projectId });
+    await page.getByRole("button", { name: "Back to list" }).click();
+    await expect(page.getByRole("tab", { name: /Inbox/ })).toBeVisible();
+  });
+}
+
+test("keeps the project list open and explains why when Moguri refuses a new session", async ({ page }) => {
+  await pair(page);
+  const message = "A paired phone cannot send \"session.create\". Use Moguri on your computer for that.";
+  await page.route("**/phone/v1/commands", (route) => route.fulfill({ status: 403, json: { error: { code: "phone_scope", message } } }));
+  await page.getByRole("button", { name: "New session" }).click();
+  await page.getByRole("button", { name: "Free chat" }).click();
+  await expect(page.getByRole("alert")).toHaveText(message);
+  await expect(page.getByRole("button", { name: "Free chat" })).toBeEnabled();
 });
 
 test("returns to pairing when Moguri revokes the phone mid-stream", async ({ page }) => {

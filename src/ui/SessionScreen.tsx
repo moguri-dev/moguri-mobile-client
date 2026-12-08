@@ -2,7 +2,8 @@ import { DraftEditor, pendingInputStatus, sessionIndicator, sessionTitle, type S
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { useAction } from "./hooks.ts";
-import { describeTool, isBusy, openQuestions } from "./model.ts";
+import { describeTool, isBusy, openQuestions, projectName } from "./model.ts";
+import { SessionName } from "./SessionName.tsx";
 
 export function SessionScreen({ client, snapshot, session, onBack }: { client: PhoneClient; snapshot: Snapshot; session: Session; onBack: () => void }) {
   const indicator = sessionIndicator(session, snapshot);
@@ -15,7 +16,7 @@ export function SessionScreen({ client, snapshot, session, onBack }: { client: P
       <header className="bar">
         <button className="link" onClick={onBack} aria-label="Back to list">‹ Back</button>
         <div className="heading">
-          <h1>{sessionTitle(session)}</h1>
+          <h1><SessionName project={projectName(snapshot, session)} title={sessionTitle(session)} /></h1>
           <p className="status">{indicator.label}</p>
         </div>
         {isBusy(session) && (

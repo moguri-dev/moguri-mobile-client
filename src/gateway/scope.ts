@@ -5,6 +5,7 @@ import type { Command } from "@moguri-dev/sdk";
  * commands before they leave the device so the UI can never offer them.
  */
 export const PHONE_COMMAND_TYPES = [
+  "session.create",
   "draft.save",
   "message.send",
   "queue.send-now",
@@ -32,5 +33,12 @@ export function assertPhoneCommand(command: { type: string } & Record<string, un
   // Remembering an approval would write a lasting permission rule, which a phone may never change.
   if (command.type === "approval.respond" && command.remember !== undefined) {
     throw new PhoneScopeError("A paired phone can allow or deny one tool call, but cannot save a permission rule.");
+  }
+  // Only the project is the phone's choice, so a new session always gets the Env, model, autonomy and budget set on the computer.
+  if (command.type === "session.create") {
+    const { type: _type, projectId, ...options } = command;
+    if (projectId !== null && (typeof projectId !== "string" || !projectId) || Object.keys(options).length) {
+      throw new PhoneScopeError("A paired phone can start a session in an existing project or a free chat, but cannot change its defaults.");
+    }
   }
 }

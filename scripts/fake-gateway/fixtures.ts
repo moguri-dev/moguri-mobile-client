@@ -4,7 +4,7 @@ import { PROTOCOL_VERSION, type Attention, type Session, type Snapshot, type Use
 export const FIXTURE_PROFILE = "fixture-profile";
 const at = (minutes: number) => new Date(Date.UTC(2026, 0, 2, 9, minutes)).toISOString();
 
-function session(id: string, title: string, change: Partial<Session> = {}): Session {
+export function session(id: string, title: string, change: Partial<Session> = {}): Session {
   return {
     id, projectId: "project-sample", workspaceId: null, title, titleSource: "user", revision: 1, status: "idle",
     draft: { revision: 0, text: "", attachments: [] }, queue: [], queueRevision: 0, messages: [], usage: [], processes: [],

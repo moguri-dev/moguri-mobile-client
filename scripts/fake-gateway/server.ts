@@ -6,7 +6,7 @@ import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { PROTOCOL_VERSION, type Command, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
 import { assertPhoneCommand, PhoneScopeError } from "../../src/gateway/scope.ts";
-import { FIXTURE_PROFILE, fixtureSnapshot } from "./fixtures.ts";
+import { FIXTURE_PROFILE, fixtureSnapshot, session as fixtureSession } from "./fixtures.ts";
 
 /**
  * A fake phone gateway that speaks the contract in docs/gateway-contract.md against generated fixtures.
@@ -68,6 +68,13 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   const apply = (device: Device, command: Command): unknown => {
     const actor = { kind: "user", via: "phone", deviceId: device.id };
     switch (command.type) {
+      case "session.create": {
+        const projectId = command.projectId ?? null, now = new Date().toISOString();
+        if (projectId && !snapshot.projects.some((project) => project.id === projectId)) throw new GatewayError(404, "project_not_found", "That project no longer exists.");
+        const session = fixtureSession(randomUUID(), "New session", { projectId, titleSource: "factory", createdAt: now, updatedAt: now });
+        snapshot = { ...snapshot, sessions: [...snapshot.sessions, session] };
+        emit("session.created", session, { actor }); return { id: session.id };
+      }
       case "draft.save": {
         const session = updateSession(command.sessionId, (session) => { expect(session.draft.revision, command.expectedRevision); return { draft: { revision: session.draft.revision + 1, text: command.text, attachments: command.attachments } }; });
         emit("draft.saved", session, { actor }); return { revision: session.draft.revision };

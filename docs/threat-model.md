@@ -3,6 +3,7 @@
 ## Can
 
 - See sessions, their conversation and Inbox items of the one profile it was paired with.
+- Start a session in an existing project or a free chat, with the defaults set on your computer (once the gateway allows it, see the [command scope](gateway-contract.md#command-scope)).
 - Send a prompt, steer the running turn, queue a prompt or send a queued one now.
 - Stop running work.
 - Answer structured questions and allow or deny one pending tool call.
@@ -13,6 +14,7 @@ Every action is recorded as yours, with the phone's device ID as provenance.
 ## Cannot
 
 - Change settings, permissions, policy, allowed Envs, autonomy defaults, budgets or credentials.
+- Choose the Env, model, autonomy, budget or worktree of a new session, or add a project.
 - Save a lasting permission rule ("remember" on an approval is refused).
 - Log in to providers, delete sessions or projects, or type into terminals.
 - Reach another profile, or reach Moguri at all while your computer sleeps, is offline or has the gateway off. The app shows that state instead of queuing silently.

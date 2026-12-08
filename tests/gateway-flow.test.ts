@@ -36,6 +36,22 @@ describe("phone client against the fake gateway", () => {
     expect(new Set(gateway.commands.map((entry) => entry.deviceId))).toEqual(new Set([credential.deviceId]));
   });
 
+  it.each(["project-sample", null])("starts a session in project %s and sends its first prompt", async (projectId) => {
+    const { id } = await client.command({ type: "session.create", projectId });
+    await waitFor(() => Boolean(session(id!)), "new session");
+    expect(session(id!)).toMatchObject({ projectId, status: "idle", messages: [] });
+    const editor = new DraftEditor(client, id!, session(id!).draft);
+    editor.edit("Plan the demo.");
+    await editor.send("auto");
+    editor.dispose();
+    await waitFor(() => session(id!).messages.at(-1)?.text === "Plan the demo.", "first prompt");
+  });
+
+  it("refuses a new session in an unknown project", async () => {
+    await expect(client.command({ type: "session.create", projectId: "project-removed" })).rejects.toMatchObject({ code: "project_not_found" });
+    expect(gateway.snapshot().sessions).toHaveLength(4);
+  });
+
   it("steers, sends queued prompts now and stops running work", async () => {
     const editor = new DraftEditor(client, "session-running", session("session-running").draft);
     editor.edit("Keep it short.");
