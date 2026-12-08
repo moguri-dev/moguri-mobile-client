@@ -1,4 +1,4 @@
-import { compareSessionPriority, inboxAttention, sessionIndicator, sessionTitle, type Attention, type PublicMessage, type Session, type Snapshot, type ToolCall, type UserQuestion } from "@moguri-dev/sdk";
+import { compareSessionPriority, inboxAttention, sessionIndicator, sessionTitle, type Attention, type PublicMessage, type QueueItem, type Session, type Snapshot, type ToolCall, type UserQuestion } from "@moguri-dev/sdk";
 
 export interface SessionRow { session: Session; project: string | null; title: string; indicator: ReturnType<typeof sessionIndicator>; needsYou: boolean }
 
@@ -34,6 +34,17 @@ export function openQuestions(snapshot: Snapshot, sessionId: string): UserQuesti
 }
 
 export const isBusy = (session: Session): boolean => session.turnId !== null && (session.status === "running" || session.status === "stopping");
+
+/** The service refuses edits to prompts that a schedule, an automation or Moguri itself queued. */
+export const canEditQueued = (item: QueueItem): boolean => !item.scheduledPromptId && !item.automation && !item.lifecycle;
+
+/** Every queued ID in its new order, as `queue.reorder` needs, with one prompt moved a place up or down. */
+export function movedQueue(queue: readonly Pick<QueueItem, "id">[], id: string, offset: -1 | 1): string[] {
+  const ids = queue.map((item) => item.id), from = ids.indexOf(id), to = from + offset;
+  if (from < 0 || to < 0 || to >= ids.length) return ids;
+  ids.splice(to, 0, ...ids.splice(from, 1));
+  return ids;
+}
 
 export type ConversationItem = { kind: "message"; message: PublicMessage } | { kind: "tools"; id: string; steps: PublicMessage[] };
 

@@ -5,6 +5,7 @@ import { sendPrompt } from "../gateway/send.ts";
 import { Conversation } from "./Conversation.tsx";
 import { useAction } from "./hooks.ts";
 import { describeTool, isBusy, openQuestions, projectName } from "./model.ts";
+import { Queue } from "./Queue.tsx";
 import { RichText } from "./RichText.tsx";
 import { SessionName } from "./SessionName.tsx";
 
@@ -33,7 +34,7 @@ export function SessionScreen({ client, snapshot, session, onBack }: { client: P
       <div ref={end} />
       {session.pendingApproval && <ApprovalCard client={client} session={session} approval={session.pendingApproval} />}
       {questions.length > 0 && <Questions client={client} questions={questions} />}
-      {session.queue.length > 0 && <Queue client={client} session={session} />}
+      <Queue client={client} session={session} />
       {session.readOnly || session.status === "archived" ? <p className="hint">This session is read-only.</p> : <Composer client={client} session={session} />}
     </main>
   );
@@ -103,24 +104,6 @@ function Questions({ client, questions }: { client: PhoneClient; questions: User
         );
       })}
       <button className="primary" disabled={busy || !ready} onClick={submit}>{group.length > 1 ? "Send answers" : "Send answer"}</button>
-      {error && <p className="error" role="alert">{error}</p>}
-    </section>
-  );
-}
-
-function Queue({ client, session }: { client: PhoneClient; session: Session }) {
-  const { busy, error, run } = useAction();
-  return (
-    <section className="card" aria-label="Queued prompts">
-      <h2>Queued</h2>
-      <ul className="queue">
-        {session.queue.map((item) => (
-          <li key={item.id}>
-            <span>{item.held ? "Held · " : ""}{item.text}</span>
-            <button disabled={busy} onClick={() => void run(() => client.command({ type: "queue.send-now", sessionId: session.id, messageId: item.id, expectedRevision: session.queueRevision }))}>Send now</button>
-          </li>
-        ))}
-      </ul>
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conversationItems, inboxEntries, openQuestions, projectName, sessionRows, toolSummary } from "../src/ui/model.ts";
+import { conversationItems, inboxEntries, movedQueue, openQuestions, projectName, sessionRows, toolSummary } from "../src/ui/model.ts";
 import { fixtureSnapshot } from "../scripts/fake-gateway/fixtures.ts";
 
 describe("view model", () => {
@@ -23,6 +23,13 @@ describe("view model", () => {
   it("folds tool results between messages and names what each step did", () => {
     const items = conversationItems(fixtureSnapshot().sessions.find((session) => session.id === "session-done")!.messages);
     expect(items.map((item) => item.kind === "tools" ? item.steps.map(toolSummary) : item.message.id)).toEqual(["m5a", ["wc -l README.md", "npm run lint"], "m5"]);
+  });
+  it("moves a queued prompt one place and stops at the ends", () => {
+    const queue = ["a", "b", "c"].map((id) => ({ id }));
+    expect(movedQueue(queue, "b", -1)).toEqual(["b", "a", "c"]);
+    expect(movedQueue(queue, "b", 1)).toEqual(["a", "c", "b"]);
+    expect(movedQueue(queue, "a", -1)).toEqual(["a", "b", "c"]);
+    expect(movedQueue(queue, "c", 1)).toEqual(["a", "b", "c"]);
   });
   it("finds only open questions of one session", () => {
     expect(openQuestions(fixtureSnapshot(), "session-question").map((question) => question.id)).toEqual(["question-1"]);

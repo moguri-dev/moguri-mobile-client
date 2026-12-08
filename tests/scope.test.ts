@@ -4,7 +4,12 @@ import { assertPhoneCommand, PHONE_COMMAND_TYPES, PhoneScopeError } from "../src
 describe("phone command scope", () => {
   it("allows exactly the starting, steering, answering and stopping commands", () => {
     expect([...PHONE_COMMAND_TYPES].sort()).toEqual(["approval.respond", "attention.acknowledge", "draft.save", "message.send",
-      "question.answer", "question.answer_batch", "queue.send-now", "session.create", "session.stop"]);
+      "question.answer", "question.answer_batch", "queue.edit", "queue.reorder", "queue.send-now", "session.create", "session.stop"]);
+  });
+  it("edits the text of a queued prompt but not its attachments", () => {
+    const edit = { type: "queue.edit", sessionId: "s", messageId: "m", expectedRevision: 1, text: "New text" };
+    expect(() => assertPhoneCommand(edit)).not.toThrow();
+    expect(() => assertPhoneCommand({ ...edit, attachments: [] })).toThrow(/attachments/);
   });
   it.each([
     { type: "settings.save" }, { type: "policy.set", allowedEnvs: ["Local"] }, { type: "session.yolo", sessionId: "s", expectedRevision: 1 },

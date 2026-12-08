@@ -103,6 +103,23 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         });
         emit("queue.released", session, { actor, messageId: command.messageId }); return {};
       }
+      case "queue.edit": {
+        const session = updateSession(command.sessionId, (session) => {
+          expect(session.queueRevision, command.expectedRevision);
+          if (!session.queue.some((item) => item.id === command.messageId)) throw new GatewayError(409, "queue_claimed", "This message has already been claimed or removed.");
+          return { queueRevision: session.queueRevision + 1, queue: session.queue.map((item) => item.id === command.messageId ? { ...item, text: command.text } : item) };
+        });
+        emit("queue.edited", session, { actor, messageId: command.messageId }); return {};
+      }
+      case "queue.reorder": {
+        const session = updateSession(command.sessionId, (session) => {
+          expect(session.queueRevision, command.expectedRevision);
+          const queue = command.messageIds.flatMap((id) => session.queue.find((item) => item.id === id) ?? []);
+          if (new Set(queue).size !== session.queue.length || command.messageIds.length !== session.queue.length) throw new GatewayError(409, "queue_conflict", "Reorder must contain every unclaimed message exactly once.");
+          return { queue, queueRevision: session.queueRevision + 1 };
+        });
+        emit("queue.reordered", session, { actor, messageIds: command.messageIds }); return {};
+      }
       case "session.stop": {
         const session = updateSession(command.sessionId, (session) => session.turnId ? { status: "stopped", turnId: null, pendingApproval: null } : {});
         emit("turn.stop_requested", session, { actor }); return {};
@@ -247,6 +264,8 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     dropSnapshots: (count: number) => { droppedSnapshots = count; },
     /** Applies the next command but loses its reply; its receipt then reads "pending" the given number of times. */
     dropNextReply: (pending = 0) => { droppedReplies = 1; pendingReceipts = pending; },
+    /** Starts the first queued prompt, like the service does when a turn ends. */
+    claimQueued: (sessionId: string) => emit("queue.claimed", updateSession(sessionId, (session) => ({ queue: session.queue.slice(1), queueRevision: session.queueRevision + 1 })), {}),
     /** Streams unrelated events, like a running session does. */
     streamEvents: (count: number) => { for (let index = 0; index < count; index++) emit("tool.output", snapshot.sessions[0] ?? null, { text: "." }); },
     close: () => new Promise<void>((resolve, reject) => {

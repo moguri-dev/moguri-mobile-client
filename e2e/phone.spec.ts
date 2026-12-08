@@ -104,6 +104,64 @@ test("queues a prompt while snapshots are slow", async ({ page }) => {
   await expect(page.getByRole("region", { name: "Queued prompts" }).getByText("Then update the changelog.")).toBeVisible();
 });
 
+async function openQueue(page: import("@playwright/test").Page, extra: string) {
+  await pair(page);
+  await page.getByRole("tab", { name: "Sessions" }).click();
+  await page.getByRole("button", { name: /Draft release notes/ }).click();
+  await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(extra);
+  await page.getByRole("button", { name: "Queue", exact: true }).click();
+  const items = page.getByRole("region", { name: "Queued prompts" }).getByRole("listitem");
+  await expect(items).toHaveCount(2);
+  return items;
+}
+
+test("edits, copies and moves queued prompts", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: gateway.origin });
+  const items = await openQueue(page, "Second prompt");
+  await expect(items.first().getByRole("button", { name: "Move up" })).toBeDisabled();
+  await items.nth(1).getByRole("button", { name: "Move up" }).click();
+  await expect(items.first()).toContainText("Second prompt");
+  await items.first().getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("textbox", { name: "Edit queued prompt" }).fill("Second prompt, edited\nwith two lines");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(items.first()).toContainText("Second prompt, edited");
+  await items.first().getByRole("button", { name: "Copy" }).click();
+  await expect(items.first().getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Second prompt, edited\nwith two lines");
+  expect(gateway.snapshot().sessions.find((session) => session.id === "session-running")!.queue.map((item) => item.text))
+    .toEqual(["Second prompt, edited\nwith two lines", "Also mention the new icon."]);
+});
+
+test("keeps long queued prompts inside their box", async ({ page }) => {
+  const items = await openQueue(page, `${"unbroken".repeat(60)} ${"many words ".repeat(120)}`);
+  const card = (await page.getByRole("region", { name: "Queued prompts" }).boundingBox())!;
+  for (const element of [...await items.locator("p").all(), ...await items.getByRole("button").all()]) {
+    const box = (await element.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(card.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
+    expect(await element.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("keeps edited text when the queued prompt is sent meanwhile or the edit is refused", async ({ page }) => {
+  const items = await openQueue(page, "Second prompt");
+  const message = "A paired phone cannot send \"queue.edit\". Use Moguri on your computer for that.";
+  await page.route("**/phone/v1/commands", (route) => route.request().postData()?.includes("\"queue.edit\"")
+    ? route.fulfill({ status: 403, json: { error: { code: "phone_scope", message } } }) : route.continue());
+  await items.first().getByRole("button", { name: "Edit" }).click();
+  const editor = page.getByRole("textbox", { name: "Edit queued prompt" });
+  await editor.fill("My better text");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("alert")).toHaveText(message);
+  await expect(editor).toHaveValue("My better text");
+  gateway.claimQueued("session-running");
+  await expect(page.getByText("This prompt was sent or removed while you edited it.")).toBeVisible();
+  await expect(page.getByText("My better text")).toBeVisible();
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(page.getByText("My better text")).toHaveCount(0);
+});
+
 test("keeps the project list open and explains why when Moguri refuses a new session", async ({ page }) => {
   await pair(page);
   const message = "A paired phone cannot send \"session.create\". Use Moguri on your computer for that.";
