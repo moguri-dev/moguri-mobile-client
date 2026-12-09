@@ -5,7 +5,7 @@
 - See sessions, their conversation and Inbox items of the one profile it was paired with.
 - Start a session in an existing project or a free chat, with the defaults set on your computer (once the gateway allows it, see the [command scope](gateway-contract.md#command-scope)).
 - Send a prompt, steer the running turn, queue a prompt or send a queued one now.
-- Edit the text of queued prompts and change their order (also once the gateway allows it).
+- Edit the text of queued prompts, change their order or delete them (also once the gateway allows it).
 - Stop running work.
 - Answer structured questions and allow or deny one pending tool call.
 - Mark Inbox items read.

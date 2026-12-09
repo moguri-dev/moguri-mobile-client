@@ -61,7 +61,7 @@ Defined once in [`src/gateway/scope.ts`](../src/gateway/scope.ts) and enforced o
 | `session.create` | Start a session in an existing project (`projectId`) or a free chat (`projectId: null`). Every other field is refused, so the session gets the defaults set on the computer. **Needs a gateway that allows it:** up to `@moguri-dev/sdk` 0.32.10 the real gateway answers `403 phone_scope`, and the app shows that error. |
 | `draft.save`, `message.send` | Send, steer, queue or interrupt with a prompt (via the SDK `DraftEditor`) |
 | `queue.send-now` | Send a queued prompt now |
-| `queue.edit`, `queue.reorder` | Edit the text of a queued prompt (`attachments` is refused) or change the order. **Needs a gateway that allows it**, like `session.create`. |
+| `queue.edit`, `queue.reorder`, `queue.remove` | Edit the text of a queued prompt (`attachments` is refused), change the order or delete one. **Needs a gateway that allows it**, like `session.create`. |
 | `session.stop` | Stop running work |
 | `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. |
 | `question.answer`, `question.answer_batch` | Answer structured questions |

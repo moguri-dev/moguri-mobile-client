@@ -132,6 +132,22 @@ test("edits, copies and moves queued prompts", async ({ page, context }) => {
     .toEqual(["Second prompt, edited\nwith two lines", "Also mention the new icon."]);
 });
 
+test("deletes a queued prompt only after confirming", async ({ page }) => {
+  const items = await openQueue(page, "Second prompt");
+  const queued = () => gateway.snapshot().sessions.find((session) => session.id === "session-running")!.queue.map((item) => item.text);
+  page.once("dialog", (dialog) => { expect(dialog.message()).toContain("Second prompt"); void dialog.dismiss(); });
+  await items.nth(1).getByRole("button", { name: "Delete" }).click();
+  await expect(items).toHaveCount(2);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await items.nth(1).getByRole("button", { name: "Delete" }).click();
+  await expect(items).toHaveCount(1);
+  expect(queued()).toEqual(["Also mention the new icon."]);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await items.first().getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("region", { name: "Queued prompts" })).toHaveCount(0);
+  expect(gateway.commands.filter((entry) => entry.command.type === "queue.remove")).toHaveLength(2);
+});
+
 test("keeps long queued prompts inside their box", async ({ page }) => {
   const items = await openQueue(page, `${"unbroken".repeat(60)} ${"many words ".repeat(120)}`);
   const card = (await page.getByRole("region", { name: "Queued prompts" }).boundingBox())!;

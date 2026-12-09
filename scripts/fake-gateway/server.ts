@@ -111,6 +111,14 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         });
         emit("queue.edited", session, { actor, messageId: command.messageId }); return {};
       }
+      case "queue.remove": {
+        const session = updateSession(command.sessionId, (session) => {
+          expect(session.queueRevision, command.expectedRevision);
+          if (!session.queue.some((item) => item.id === command.messageId)) throw new GatewayError(409, "queue_claimed", "This message has already been claimed or removed.");
+          return { queueRevision: session.queueRevision + 1, queue: session.queue.filter((item) => item.id !== command.messageId) };
+        });
+        emit("queue.removed", session, { actor, messageId: command.messageId }); return {};
+      }
       case "queue.reorder": {
         const session = updateSession(command.sessionId, (session) => {
           expect(session.queueRevision, command.expectedRevision);

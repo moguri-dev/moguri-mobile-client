@@ -18,6 +18,11 @@ export function Queue({ client, session }: { client: PhoneClient; session: Sessi
     setCopied(id);
   });
   const move = (item: QueueItem, offset: -1 | 1) => void run(() => client.command({ type: "queue.reorder", sessionId, messageIds: movedQueue(queue, item.id, offset), expectedRevision }));
+  const remove = (item: QueueItem) => {
+    const preview = item.text.length > 80 ? `${item.text.slice(0, 80)}…` : item.text;
+    if (!confirm(`Delete this queued prompt? It cannot be restored.\n\n${preview}`)) return;
+    void run(() => client.command({ type: "queue.remove", sessionId, messageId: item.id, expectedRevision }));
+  };
   const save = ({ id, text }: Edit) => void run(async () => {
     await client.command({ type: "queue.edit", sessionId, messageId: id, text, expectedRevision });
     setEdit(null);
@@ -56,6 +61,7 @@ export function Queue({ client, session }: { client: PhoneClient; session: Sessi
                   <button disabled={busy} onClick={() => void run(() => client.command({ type: "queue.send-now", sessionId, messageId: item.id, expectedRevision }))}>Send now</button>
                   {canEditQueued(item) && <button disabled={busy || edit !== null} onClick={() => { setCopied(null); setEdit({ id: item.id, original: item.text, text: item.text }); }}>Edit</button>}
                   <button disabled={busy} onClick={() => copy(item.id, item.text)}>{copied === item.id ? "Copied" : "Copy"}</button>
+                  <button className="danger" disabled={busy || edit !== null} onClick={() => remove(item)}>Delete</button>
                   {queue.length > 1 && (
                     <>
                       <button aria-label="Move up" disabled={busy || index === 0} onClick={() => move(item, -1)}>↑</button>

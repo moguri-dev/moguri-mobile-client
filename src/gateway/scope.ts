@@ -11,6 +11,7 @@ export const PHONE_COMMAND_TYPES = [
   "queue.send-now",
   "queue.edit",
   "queue.reorder",
+  "queue.remove",
   "session.stop",
   "approval.respond",
   "question.answer",
