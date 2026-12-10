@@ -19,6 +19,14 @@ export const PHONE_COMMAND_TYPES = [
   "attention.acknowledge",
 ] as const satisfies readonly Command["type"][];
 
+/**
+ * Commands this app sends that the shipped phone gateway (up to @moguri-dev/sdk 0.32.10) still refuses with `phone_scope`.
+ * moguri-sdk#54 adds `session.create` so far. The phone also needs a command that queues a prompt without the session's
+ * shared draft, which that PR is adding; until its name is known, prompts go through `draft.save` and `message.send`, so a
+ * draft left unsent on the computer shows in the phone's composer and is replaced by what the phone sends.
+ */
+export const AWAITING_GATEWAY_SCOPE = ["session.create", "queue.edit", "queue.reorder", "queue.remove"] as const satisfies readonly PhoneCommandType[];
+
 export type PhoneCommandType = (typeof PHONE_COMMAND_TYPES)[number];
 export type PhoneCommand = Extract<Command, { type: PhoneCommandType }>;
 

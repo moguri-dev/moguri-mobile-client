@@ -58,10 +58,22 @@ Defined once in [`src/gateway/scope.ts`](../src/gateway/scope.ts) and enforced o
 
 | Command | Purpose |
 | --- | --- |
-| `session.create` | Start a session in an existing project (`projectId`) or a free chat (`projectId: null`). Every other field is refused, so the session gets the defaults set on the computer. **Needs a gateway that allows it:** up to `@moguri-dev/sdk` 0.32.10 the real gateway answers `403 phone_scope`, and the app shows that error. |
+| `session.create` | Start a session in an existing project (`projectId`) or a free chat (`projectId: null`). Every other field is refused, so the session gets the defaults set on the computer. |
 | `draft.save`, `message.send` | Send, steer, queue or interrupt with a prompt (via the SDK `DraftEditor`) |
 | `queue.send-now` | Send a queued prompt now |
-| `queue.edit`, `queue.reorder`, `queue.remove` | Edit the text of a queued prompt (`attachments` is refused), change the order or delete one. **Needs a gateway that allows it**, like `session.create`. |
+| `queue.edit`, `queue.reorder`, `queue.remove` | Edit the text of a queued prompt (`attachments` is refused), change the order or delete one |
+
+### Waiting for the gateway
+
+The shipped gateway (up to `@moguri-dev/sdk` 0.32.10) allows only `draft.save`, `message.send`, `queue.send-now`, `session.stop`, `approval.respond`, `question.answer`, `question.answer_batch` and `attention.acknowledge`. For anything else it answers `403 phone_scope`, and the app shows that message. The phone needs these added (`AWAITING_GATEWAY_SCOPE` in `scope.ts`):
+
+| Command | Status in moguri-sdk#54 |
+| --- | --- |
+| `session.create` | Added, with `projectId`, `title` and `workspaceMode`. The phone sends only `projectId`. |
+| `queue.edit`, `queue.reorder`, `queue.remove` | Not added yet |
+| A command that queues a prompt without the draft | Being added; name not known yet |
+
+Until that last command exists, the phone queues through the session's one shared draft: `draft.save`, then `message.send`. A prompt left unsent on the computer shows in the phone's composer, and whatever the phone sends replaces it. If the computer saves the draft at the same moment, the phone gets `revision_conflict` and keeps both texts for you to choose.
 | `session.stop` | Stop running work |
 | `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. |
 | `question.answer`, `question.answer_batch` | Answer structured questions |

@@ -1,5 +1,6 @@
 import { sentPromptText, type PublicMessage } from "@moguri-dev/sdk";
 import { useState } from "react";
+import { CopyButton } from "./CopyButton.tsx";
 import { conversationItems, toolSummary } from "./model.ts";
 import { RichText } from "./RichText.tsx";
 
@@ -13,11 +14,16 @@ export function Conversation({ messages }: { messages: readonly PublicMessage[] 
     <>
       {items.length > limit && <button className="link" onClick={() => setLimit(limit + PAGE)}>Show earlier messages</button>}
       <ol className="messages" aria-label="Conversation">
-        {items.slice(-limit).map((item) => item.kind === "tools" ? <ToolSteps key={item.id} steps={item.steps} /> : (
-          <li key={item.message.id} className={`message ${item.message.role}`}>
-            <RichText text={item.message.role === "user" ? sentPromptText(item.message) : item.message.text} />
-          </li>
-        ))}
+        {items.slice(-limit).map((item) => {
+          if (item.kind === "tools") return <ToolSteps key={item.id} steps={item.steps} />;
+          const { message } = item, text = message.role === "user" ? sentPromptText(message) : message.text;
+          return (
+            <li key={message.id} className={`message ${message.role}`}>
+              <RichText text={text} />
+              <div className="message-actions"><CopyButton className="link" text={text} label={message.role === "user" ? "Copy prompt" : "Copy message"} /></div>
+            </li>
+          );
+        })}
       </ol>
     </>
   );

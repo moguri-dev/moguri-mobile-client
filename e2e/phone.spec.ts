@@ -89,6 +89,53 @@ test("renders Markdown and links, and folds tool calls into steps", async ({ pag
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+async function openTidySession(page: import("@playwright/test").Page) {
+  await pair(page);
+  await page.getByRole("tab", { name: "Sessions" }).click();
+  await page.getByRole("button", { name: /Tidy the demo README/ }).click();
+  return page.getByLabel("Conversation");
+}
+
+test("copies prompts, replies and code blocks", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: gateway.origin });
+  const conversation = await openTidySession(page);
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  const reply = conversation.getByRole("listitem").filter({ hasText: "The README is tidier." });
+  await reply.getByRole("button", { name: "Copy message" }).click();
+  await expect(reply.getByRole("button", { name: "Copy message: copied" })).toHaveText("Copied");
+  expect(await clipboard()).toContain("## Done\n\nThe README is tidier. See [the sample guide](https://example.com/guide)");
+  await reply.getByRole("button", { name: "Copy code" }).click();
+  expect(await clipboard()).toBe("npm run demo");
+  await expect(reply.getByRole("button", { name: "Copy message" })).toHaveText("Copy");
+  await page.getByRole("textbox", { name: "Prompt" }).fill("Check the links too.");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const prompt = conversation.getByRole("listitem").filter({ hasText: "Check the links too." });
+  await prompt.getByRole("button", { name: "Copy prompt" }).click();
+  expect(await clipboard()).toBe("Check the links too.");
+});
+
+test("copies without the clipboard API, and says so when the browser refuses", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "clipboard", { get: () => undefined });
+    const copied: string[] = [];
+    Object.assign(window, { copied });
+    document.execCommand = (command: string) => {
+      const field = document.activeElement;
+      if (command !== "copy" || !(field instanceof HTMLTextAreaElement) || (window as unknown as { refuse?: boolean }).refuse) return false;
+      copied.push(field.value.slice(field.selectionStart, field.selectionEnd));
+      return true;
+    };
+  });
+  const conversation = await openTidySession(page);
+  await conversation.getByRole("button", { name: "Copy code" }).click();
+  await expect(conversation.getByRole("button", { name: "Copy code: copied" })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual(["npm run demo"]);
+  await page.evaluate(() => Object.assign(window, { refuse: true }));
+  await conversation.getByRole("button", { name: "Copy message" }).last().click();
+  await expect(conversation.getByRole("alert")).toHaveText("Copying is not available here. Select the text and copy it instead.");
+  expect(await page.evaluate(() => document.querySelectorAll("body > textarea").length)).toBe(0);
+});
+
 test("queues a prompt while snapshots are slow", async ({ page }) => {
   await pair(page);
   await page.getByRole("tab", { name: "Sessions" }).click();

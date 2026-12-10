@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { assertPhoneCommand, PHONE_COMMAND_TYPES, PhoneScopeError } from "../src/gateway/scope.ts";
+import { assertPhoneCommand, AWAITING_GATEWAY_SCOPE, PHONE_COMMAND_TYPES, PhoneScopeError } from "../src/gateway/scope.ts";
 
 describe("phone command scope", () => {
   it("allows exactly the starting, steering, answering and stopping commands", () => {
     expect([...PHONE_COMMAND_TYPES].sort()).toEqual(["approval.respond", "attention.acknowledge", "draft.save", "message.send",
       "question.answer", "question.answer_batch", "queue.edit", "queue.remove", "queue.reorder", "queue.send-now", "session.create", "session.stop"]);
+  });
+  it("lists the commands the shipped gateway still refuses, and every other command it allows", () => {
+    const shipped = ["draft.save", "message.send", "queue.send-now", "session.stop", "approval.respond", "question.answer", "question.answer_batch", "attention.acknowledge"];
+    expect([...PHONE_COMMAND_TYPES].sort()).toEqual([...shipped, ...AWAITING_GATEWAY_SCOPE].sort());
   });
   it("edits the text of a queued prompt but not its attachments", () => {
     const edit = { type: "queue.edit", sessionId: "s", messageId: "m", expectedRevision: 1, text: "New text" };
