@@ -1,8 +1,13 @@
-import { DraftEditor, pendingInputStatus, sessionIndicator, sessionTitle, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
+import { DraftEditor, sessionIndicator, sessionTitle, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
+import { sendPrompt } from "../gateway/send.ts";
+import { Conversation } from "./Conversation.tsx";
 import { useAction } from "./hooks.ts";
-import { describeTool, isBusy, openQuestions } from "./model.ts";
+import { describeTool, isBusy, openQuestions, projectName } from "./model.ts";
+import { Queue } from "./Queue.tsx";
+import { RichText } from "./RichText.tsx";
+import { SessionName } from "./SessionName.tsx";
 
 export function SessionScreen({ client, snapshot, session, onBack }: { client: PhoneClient; snapshot: Snapshot; session: Session; onBack: () => void }) {
   const indicator = sessionIndicator(session, snapshot);
@@ -15,7 +20,7 @@ export function SessionScreen({ client, snapshot, session, onBack }: { client: P
       <header className="bar">
         <button className="link" onClick={onBack} aria-label="Back to list">‹ Back</button>
         <div className="heading">
-          <h1>{sessionTitle(session)}</h1>
+          <h1><SessionName project={projectName(snapshot, session)} title={sessionTitle(session)} /></h1>
           <p className="status">{indicator.label}</p>
         </div>
         {isBusy(session) && (
@@ -25,18 +30,11 @@ export function SessionScreen({ client, snapshot, session, onBack }: { client: P
         )}
       </header>
       {stop.error && <p className="error" role="alert">{stop.error}</p>}
-      <ol className="messages" aria-label="Conversation">
-        {session.messages.filter((message) => message.text.trim() || message.toolCalls?.length).map((message) => (
-          <li key={message.id} className={`message ${message.role}`}>
-            {message.text && <p>{message.text}</p>}
-            {message.toolCalls?.map((call) => <p key={call.id} className="tool">⚙ {call.name}</p>)}
-          </li>
-        ))}
-      </ol>
+      <Conversation messages={session.messages} />
       <div ref={end} />
       {session.pendingApproval && <ApprovalCard client={client} session={session} approval={session.pendingApproval} />}
       {questions.length > 0 && <Questions client={client} questions={questions} />}
-      {session.queue.length > 0 && <Queue client={client} session={session} />}
+      <Queue client={client} session={session} />
       {session.readOnly || session.status === "archived" ? <p className="hint">This session is read-only.</p> : <Composer client={client} session={session} />}
     </main>
   );
@@ -89,7 +87,7 @@ function Questions({ client, questions }: { client: PhoneClient; questions: User
         const choice = choices[question.id];
         return (
           <fieldset key={question.id}>
-            <legend>{question.question}</legend>
+            <legend><RichText text={question.question} /></legend>
             {question.choices.map((option) => (
               <label key={option} className="choice">
                 <input type="radio" name={question.id} checked={!!choice && "text" in choice && !choice.other && choice.text === option} onChange={() => choose(question.id, { text: option })} />
@@ -111,33 +109,19 @@ function Questions({ client, questions }: { client: PhoneClient; questions: User
   );
 }
 
-function Queue({ client, session }: { client: PhoneClient; session: Session }) {
-  const { busy, error, run } = useAction();
-  return (
-    <section className="card" aria-label="Queued prompts">
-      <h2>Queued</h2>
-      <ul className="queue">
-        {session.queue.map((item) => (
-          <li key={item.id}>
-            <span>{item.held ? "Held · " : ""}{item.text}</span>
-            <button disabled={busy} onClick={() => void run(() => client.command({ type: "queue.send-now", sessionId: session.id, messageId: item.id, expectedRevision: session.queueRevision }))}>Send now</button>
-          </li>
-        ))}
-      </ul>
-      {error && <p className="error" role="alert">{error}</p>}
-    </section>
-  );
-}
-
 function Composer({ client, session }: { client: PhoneClient; session: Session }) {
   // One editor per session; the SDK editor guards concurrent desktop edits and never resends an unconfirmed prompt.
   const editor = useMemo(() => new DraftEditor(client, session.id, session.draft), [client, session.id]);
-  useEffect(() => () => editor.dispose(), [editor]);
+  useEffect(() => () => {
+    // Leaving within the autosave delay would otherwise drop the last words typed.
+    editor.flush().catch((failure: unknown) => console.error("The draft could not be saved while leaving the session.", failure));
+    editor.dispose();
+  }, [editor]);
   useEffect(() => { editor.receive(session.draft); }, [editor, session.draft]);
   const state = useSyncExternalStore(editor.subscribe, editor.getState);
   const { busy, error, run } = useAction();
   const busySession = isBusy(session);
-  const send = (delivery: "auto" | "steer" | "queue") => void run(() => editor.send(delivery));
+  const send = (delivery: "auto" | "steer" | "queue") => void run(() => sendPrompt(client, editor, delivery));
   const empty = !state.text.trim();
   return (
     <section className="composer" aria-label="Composer">
@@ -150,7 +134,7 @@ function Composer({ client, session }: { client: PhoneClient; session: Session }
           </>
         ) : <button className="primary" disabled={busy || empty} onClick={() => send("auto")}>Send</button>}
       </div>
-      {state.pendingInput && <p className="hint" role="status">{pendingInputStatus(state.pendingInput)}</p>}
+      {busy && <p className="hint" role="status">Sending…</p>}
       {state.conflict && (
         <p className="error" role="alert">{state.error} <button className="link" onClick={() => editor.reload()}>Use theirs</button> <button className="link" onClick={() => void editor.keepMine()}>Keep mine</button></p>
       )}

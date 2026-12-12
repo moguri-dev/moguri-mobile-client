@@ -4,9 +4,11 @@ import { PhoneClient } from "../gateway/client.ts";
 import { clearCredential, loadCredential, type DeviceCredential } from "../gateway/credential.ts";
 import { unpairDevice } from "../gateway/pairing.ts";
 import { Inbox } from "./Inbox.tsx";
+import { NewSession } from "./NewSession.tsx";
 import { PairScreen } from "./PairScreen.tsx";
 import { SessionList } from "./SessionList.tsx";
 import { SessionScreen } from "./SessionScreen.tsx";
+import { useResume } from "./hooks.ts";
 import { inboxEntries } from "./model.ts";
 
 export function App() {
@@ -23,11 +25,13 @@ function Connected({ origin, credential, onForget }: { origin: string; credentia
   const { snapshot, status, error } = useMoguri(client);
   const [tab, setTab] = useState<"inbox" | "sessions">("inbox");
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   useEffect(() => {
     client.onRevoked((message) => onForget(message));
     client.connect().catch((failure: unknown) => console.error("Initial gateway connection failed; the client keeps retrying.", failure));
     return () => client.disconnect();
   }, [client, onForget]);
+  useResume(() => { client.resume().catch((failure: unknown) => console.error("Reconnecting after a pause failed; the client keeps retrying.", failure)); });
   const session = sessionId ? snapshot?.sessions.find((candidate) => candidate.id === sessionId) ?? null : null;
   const banner = status !== "connected" && (
     <p className={status === "connecting" ? "banner" : "banner offline"} role="status">
@@ -36,6 +40,7 @@ function Connected({ origin, credential, onForget }: { origin: string; credentia
   );
   if (!snapshot) return <main className="loading">{banner || <p>Loading…</p>}</main>;
   if (session) return <>{banner}<SessionScreen client={client} snapshot={snapshot} session={session} onBack={() => setSessionId(null)} /></>;
+  if (creating) return <>{banner}<NewSession client={client} snapshot={snapshot} onBack={() => setCreating(false)} onCreated={(id) => { setCreating(false); setSessionId(id); }} /></>;
   const unread = inboxEntries(snapshot).filter((entry) => !entry.attention.acknowledged).length;
   const unpair = async () => {
     if (!confirm("Unpair this phone? You will need a new pairing code to reconnect.")) return;
@@ -49,7 +54,10 @@ function Connected({ origin, credential, onForget }: { origin: string; credentia
       <main className="home">
         <header className="bar">
           <h1>Moguri</h1>
-          <button className="link" onClick={() => void unpair()}>Unpair</button>
+          <div>
+            <button className="link" onClick={() => void unpair()}>Unpair</button>
+            <button className="primary" onClick={() => setCreating(true)}>New session</button>
+          </div>
         </header>
         <nav className="tabs" role="tablist">
           <button role="tab" aria-selected={tab === "inbox"} onClick={() => setTab("inbox")}>Inbox{unread ? ` (${unread})` : ""}</button>

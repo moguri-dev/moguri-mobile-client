@@ -58,8 +58,10 @@ Defined once in [`src/gateway/scope.ts`](../src/gateway/scope.ts) and enforced o
 
 | Command | Purpose |
 | --- | --- |
+| `session.create` | Start a session in an existing project (`projectId`) or a free chat (`projectId: null`). Every other field is refused, so the session gets the defaults set on the computer. |
 | `draft.save`, `message.send` | Send, steer, queue or interrupt with a prompt (via the SDK `DraftEditor`) |
 | `queue.send-now` | Send a queued prompt now |
+| `queue.edit`, `queue.reorder`, `queue.remove` | Edit the text of a queued prompt (`attachments` is refused), change the order or delete one |
 | `session.stop` | Stop running work |
 | `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. |
 | `question.answer`, `question.answer_batch` | Answer structured questions |
@@ -67,7 +69,20 @@ Defined once in [`src/gateway/scope.ts`](../src/gateway/scope.ts) and enforced o
 
 Everything else is refused, including settings, permissions, policy, credentials, provider login, autonomy or Env changes, session deletion and terminal input.
 
+### Queueing through the draft
+
+From protocol 131 (`@moguri-dev/sdk` 0.32.12) the gateway allows every command above. It also allows `queue.add`, which queues a prompt without the session's shared draft; the phone does not send it yet. The phone queues through the session's one shared draft: `draft.save`, then `message.send`. A prompt left unsent on the computer shows in the phone's composer, and whatever the phone sends replaces it. If the computer saves the draft at the same moment, the phone gets `revision_conflict` and keeps both texts for you to choose.
+
 ## Provenance and replay
 
 - The gateway records every accepted command with the paired `deviceId` as an actual-user action. It never overrides hard policy.
-- Commands are never replayed. A reconnect reads a fresh snapshot and resumes events from the last cursor. If a command's reply is lost, the SDK client reads its exact receipt instead of resending it.
+- Commands are never replayed. A reconnect reads a fresh snapshot and resumes events from the last cursor. If a command's reply is lost, the client reads its exact receipt instead of resending it, and re-reads a `pending` one for up to 30 seconds.
+
+## Slow links
+
+Events carry no state, so each one calls for a full snapshot, which can be large. [`PhoneClient`](../src/gateway/client.ts) keeps that from blocking you:
+
+- While connected, it waits between snapshot reads for as long as the last one took (250 ms to 10 s). An action you take, other than typing, reads at once.
+- A snapshot read may take 45 seconds. One failed read while the event stream is live keeps the last snapshot and reads again; a second one in a row shows the app as offline.
+- Sending or queuing a prompt finishes with the gateway's reply, not with the next snapshot. Slash commands still wait for the snapshot.
+- After 15 seconds in the background, or when the network returns, it opens a new event stream.

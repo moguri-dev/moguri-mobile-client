@@ -2,6 +2,7 @@ import type { Snapshot } from "@moguri-dev/sdk";
 import type { PhoneClient } from "../gateway/client.ts";
 import { useAction } from "./hooks.ts";
 import { inboxEntries } from "./model.ts";
+import { SessionName } from "./SessionName.tsx";
 
 const reasons: Record<string, string> = { question: "Question", approval: "Approval", failed: "Error", "script-review": "Script review" };
 
@@ -19,11 +20,11 @@ export function Inbox({ client, snapshot, onOpen }: { client: PhoneClient; snaps
       )}
       {error && <p className="error" role="alert">{error}</p>}
       <ul className="list">
-        {entries.map(({ attention, session, title }) => (
+        {entries.map(({ attention, session, project, title }) => (
           <li key={attention.id} className={attention.acknowledged ? "read" : "unread"}>
             <button className="row" disabled={!session} onClick={() => session && onOpen(session.id)}>
               <span className="badge">{reasons[attention.reason] ?? attention.reason}</span>
-              <span className="title">{title}</span>
+              <span className="title"><SessionName project={project} title={title} /></span>
               <time dateTime={attention.createdAt}>{new Date(attention.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
             </button>
           </li>

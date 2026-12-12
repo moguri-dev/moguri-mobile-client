@@ -1,14 +1,18 @@
 # Moguri mobile client
 
+![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
+
 Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your phone. A small installable web app (PWA) for Android and iOS that talks to your own running Moguri through its scoped **phone gateway**, reached privately over [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve).
 
-> **Status: development preview.** The real phone gateway (pairing, device credentials, scope enforcement) shipped in moguri-dev/moguri-sdk#32; this client pins `@moguri-dev/sdk` 0.32.9 (protocol 130). Tests run against a fake gateway that implements the same contract. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
+> **Status: alpha.** The real phone gateway (pairing, device credentials, scope enforcement) shipped in moguri-dev/moguri-sdk#32; this client pins `@moguri-dev/sdk` 0.32.12 (protocol 131). Tests run against a fake gateway that implements the same contract. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
 
 ## What it does
 
 - **Inbox first:** questions, approvals and errors that need you.
-- **Sessions** in the desktop's priority order.
-- **Chat:** read the conversation, send a prompt, steer or queue while work runs, send a queued prompt now, **Stop**.
+- **Sessions** in the desktop's priority order, with the project name before each title.
+- **New session** in an existing project or as a free chat, with the defaults set on the computer.
+- **Chat:** read the conversation with Markdown and links (tool calls fold into steps you can open), copy any prompt, reply or code block, send a prompt, steer or queue while work runs, send a queued prompt now, **Stop**.
+- **Queue:** copy, edit, move and delete queued prompts. The phone queues through the session's shared draft, so it replaces a prompt left unsent on the computer ([why](docs/gateway-contract.md#queueing-through-the-draft)).
 - **Answer** structured questions (single or batched) and **allow or deny** one tool call.
 - Dark and light themes follow the phone. Works one-handed with 44 px touch targets.
 

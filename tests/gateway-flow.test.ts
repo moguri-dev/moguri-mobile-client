@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PhoneClient } from "../src/gateway/client.ts";
 import type { DeviceCredential } from "../src/gateway/credential.ts";
 import { pairDevice } from "../src/gateway/pairing.ts";
+import { sendPrompt } from "../src/gateway/send.ts";
 import { startFakeGateway, type FakeGateway } from "../scripts/fake-gateway/server.ts";
 
 const waitFor = async (check: () => boolean, label: string, timeout = 5000) => {
@@ -36,6 +37,22 @@ describe("phone client against the fake gateway", () => {
     expect(new Set(gateway.commands.map((entry) => entry.deviceId))).toEqual(new Set([credential.deviceId]));
   });
 
+  it.each(["project-sample", null])("starts a session in project %s and sends its first prompt", async (projectId) => {
+    const { id } = await client.command({ type: "session.create", projectId });
+    await waitFor(() => Boolean(session(id!)), "new session");
+    expect(session(id!)).toMatchObject({ projectId, status: "idle", messages: [] });
+    const editor = new DraftEditor(client, id!, session(id!).draft);
+    editor.edit("Plan the demo.");
+    await editor.send("auto");
+    editor.dispose();
+    await waitFor(() => session(id!).messages.at(-1)?.text === "Plan the demo.", "first prompt");
+  });
+
+  it("refuses a new session in an unknown project", async () => {
+    await expect(client.command({ type: "session.create", projectId: "project-removed" })).rejects.toMatchObject({ code: "project_not_found" });
+    expect(gateway.snapshot().sessions).toHaveLength(4);
+  });
+
   it("steers, sends queued prompts now and stops running work", async () => {
     const editor = new DraftEditor(client, "session-running", session("session-running").draft);
     editor.edit("Keep it short.");
@@ -45,6 +62,57 @@ describe("phone client against the fake gateway", () => {
     await client.command({ type: "session.stop", sessionId: "session-running" });
     await waitFor(() => session("session-running").status === "stopped", "stopped");
     expect(session("session-running").queue).toEqual([]);
+  });
+
+  const queue = async (text: string) => {
+    const editor = new DraftEditor(client, "session-running", session("session-running").draft);
+    editor.edit(text);
+    try { await sendPrompt(client, editor, "queue"); return editor.getState(); } finally { editor.dispose(); }
+  };
+  const queued = () => gateway.snapshot().sessions.find((entry) => entry.id === "session-running")!.queue.map((item) => item.text);
+
+  it("queues a prompt without waiting for a slow snapshot", async () => {
+    const release = gateway.holdSnapshots();
+    try {
+      expect(await queue("Then update the changelog.")).toMatchObject({ text: "", dirty: false, conflict: false, error: null });
+      expect(queued()).toContain("Then update the changelog.");
+    } finally { release(); }
+    await waitFor(() => session("session-running").queue.length === 2, "queued prompt on the phone");
+  });
+
+  it("queues a prompt once and stays connected when a snapshot read fails", async () => {
+    gateway.dropSnapshots(1);
+    expect(await queue("Then update the changelog.")).toMatchObject({ text: "", conflict: false, error: null });
+    await waitFor(() => session("session-running").queue.length === 2, "queued prompt on the phone");
+    expect(client.getState()).toMatchObject({ status: "connected", error: null });
+    expect(gateway.commands.filter((entry) => entry.command.type === "message.send")).toHaveLength(1);
+  });
+
+  it("waits for a pending receipt instead of reporting a lost reply as a failure", async () => {
+    const { draft } = session("session-running");
+    await client.command({ type: "draft.save", sessionId: "session-running", expectedRevision: draft.revision, text: "One more thing.", attachments: [] });
+    gateway.dropNextReply(2);
+    await client.command({ type: "message.send", sessionId: "session-running", expectedRevision: draft.revision + 1, delivery: "queue" });
+    expect(queued().filter((text) => text === "One more thing.")).toHaveLength(1);
+  });
+
+  it("reads few snapshots while a session streams events", async () => {
+    const before = gateway.snapshotReads();
+    for (let burst = 0; burst < 10; burst++) { gateway.streamEvents(5); await new Promise((resolve) => setTimeout(resolve, 60)); }
+    await waitFor(() => client.getState().snapshot?.seq === gateway.snapshot().seq, "latest snapshot");
+    expect(gateway.snapshotReads() - before).toBeLessThanOrEqual(5);
+  });
+
+  it("opens one fresh event stream when the phone resumes, even with a snapshot read stuck", async () => {
+    const release = gateway.holdSnapshots(), reads = gateway.snapshotReads();
+    gateway.streamEvents(1);
+    await waitFor(() => gateway.snapshotReads() > reads, "stuck read");
+    gateway.holdSnapshots()();
+    await client.resume();
+    release();
+    await waitFor(() => client.getState().status === "connected" && gateway.liveSockets() === 1, "resumed stream");
+    gateway.streamEvents(1);
+    await waitFor(() => client.getState().snapshot?.seq === gateway.snapshot().seq, "events after resume");
   });
 
   it("answers questions and approvals as the actual user", async () => {

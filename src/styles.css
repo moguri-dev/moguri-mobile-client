@@ -34,6 +34,8 @@ label { display: grid; gap: 6px; margin-bottom: 12px; }
 .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .row { width: 100%; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; }
 .row .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: .8rem; font-weight: 400; }
+.option { width: 100%; text-align: left; overflow-wrap: anywhere; }
 .list .unread .title { font-weight: 600; }
 .list .read { opacity: .7; }
 .badge { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: var(--border); margin-left: 6px; }
@@ -47,10 +49,31 @@ label { display: grid; gap: 6px; margin-bottom: 12px; }
 .banner.offline { color: var(--danger); }
 .messages { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .message { padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); max-width: 92%; overflow-wrap: anywhere; }
-.message p { margin: 0; white-space: pre-wrap; }
+.message { min-width: 0; }
 .message.user { justify-self: end; background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
-.message.notice, .message.tool { color: var(--muted); font-size: .85rem; }
-.message .tool { color: var(--muted); font-size: .85rem; margin-top: 4px; }
+.message.user p { white-space: pre-wrap; }
+.message.notice { color: var(--muted); font-size: .85rem; }
+.rich > * { margin: 0 0 8px; }
+.rich > :last-child { margin-bottom: 0; }
+.rich :is(h1, h2, h3, h4, h5, h6) { font-size: 1.05rem; }
+.rich :is(ul, ol) { padding-left: 1.4em; }
+.rich a { color: var(--accent); overflow-wrap: anywhere; }
+.rich code { font-size: .85em; padding: 1px 4px; border-radius: 4px; background: var(--border); }
+.rich pre { padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); overflow-x: auto; overflow-wrap: normal; }
+.rich pre code { padding: 0; background: none; }
+.rich blockquote { border-left: 3px solid var(--border); padding-left: 10px; color: var(--muted); }
+.code-block { margin: 0 0 8px; }
+.code-block pre { margin: 0; }
+.code-block figcaption, .message-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; font-size: .85rem; }
+.message-actions { margin-top: 2px; }
+.message-actions button, .code-block figcaption button { min-height: 36px; color: var(--muted); }
+.rich .table { overflow-x: auto; }
+.rich table { border-collapse: collapse; font-size: .85rem; overflow-wrap: normal; }
+.rich :is(th, td) { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
+.steps { min-width: 0; color: var(--muted); font-size: .85rem; }
+.steps summary { min-height: 44px; line-height: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.steps p { margin: 4px 0; overflow-wrap: anywhere; }
+.steps pre { margin: 0 0 8px; padding: 8px; border-radius: 8px; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 .card { margin-top: 12px; padding: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); }
 .card.attention { border-color: var(--attention); }
 .card pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; max-height: 200px; overflow: auto; }
@@ -59,9 +82,12 @@ legend { font-weight: 600; margin-bottom: 8px; white-space: pre-wrap; }
 .choice { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; }
 .choice input { width: auto; }
 .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-.queue { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
-.queue li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
-.queue span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue { list-style: none; padding: 0; margin: 0; }
+.queued { padding: 10px 0; }
+.queue .queued + .queued { border-top: 1px solid var(--border); }
+.queued p { margin: 0; overflow-wrap: anywhere; }
+.queued .text { white-space: pre-wrap; max-height: 9em; overflow-y: auto; }
+.queued button { padding: 0 12px; min-width: 44px; }
 .composer { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0 calc(8px + env(safe-area-inset-bottom)); margin-top: 12px; }
 .pair { padding-top: 32px; display: grid; gap: 8px; }
 .pair img { margin: 0 auto; }

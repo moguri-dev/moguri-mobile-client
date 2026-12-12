@@ -6,7 +6,7 @@ import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { PROTOCOL_VERSION, type Command, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
 import { assertPhoneCommand, PhoneScopeError } from "../../src/gateway/scope.ts";
-import { FIXTURE_PROFILE, fixtureSnapshot } from "./fixtures.ts";
+import { FIXTURE_PROFILE, fixtureSnapshot, session as fixtureSession } from "./fixtures.ts";
 
 /**
  * A fake phone gateway that speaks the contract in docs/gateway-contract.md against generated fixtures.
@@ -27,6 +27,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   const receipts = new Map<string, unknown>();
   const commands: CommandRecord[] = [];
   const sockets = new Map<WebSocket, Device>();
+  let snapshotReads = 0, droppedSnapshots = 0, droppedReplies = 0, pendingReceipts = 0, snapshotGate: Promise<void> = Promise.resolve();
 
   const send = (response: ServerResponse, status: number, body: unknown) => {
     response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -68,6 +69,13 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   const apply = (device: Device, command: Command): unknown => {
     const actor = { kind: "user", via: "phone", deviceId: device.id };
     switch (command.type) {
+      case "session.create": {
+        const projectId = command.projectId ?? null, now = new Date().toISOString();
+        if (projectId && !snapshot.projects.some((project) => project.id === projectId)) throw new GatewayError(404, "project_not_found", "That project no longer exists.");
+        const session = fixtureSession(randomUUID(), "New session", { projectId, titleSource: "factory", createdAt: now, updatedAt: now });
+        snapshot = { ...snapshot, sessions: [...snapshot.sessions, session] };
+        emit("session.created", session, { actor }); return { id: session.id };
+      }
       case "draft.save": {
         const session = updateSession(command.sessionId, (session) => { expect(session.draft.revision, command.expectedRevision); return { draft: { revision: session.draft.revision + 1, text: command.text, attachments: command.attachments } }; });
         emit("draft.saved", session, { actor }); return { revision: session.draft.revision };
@@ -94,6 +102,31 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
             messages: [...session.messages, { id: item.id, turnId: session.turnId ?? randomUUID(), role: "user" as const, text: item.text, timestamp: new Date().toISOString() }] };
         });
         emit("queue.released", session, { actor, messageId: command.messageId }); return {};
+      }
+      case "queue.edit": {
+        const session = updateSession(command.sessionId, (session) => {
+          expect(session.queueRevision, command.expectedRevision);
+          if (!session.queue.some((item) => item.id === command.messageId)) throw new GatewayError(409, "queue_claimed", "This message has already been claimed or removed.");
+          return { queueRevision: session.queueRevision + 1, queue: session.queue.map((item) => item.id === command.messageId ? { ...item, text: command.text } : item) };
+        });
+        emit("queue.edited", session, { actor, messageId: command.messageId }); return {};
+      }
+      case "queue.remove": {
+        const session = updateSession(command.sessionId, (session) => {
+          expect(session.queueRevision, command.expectedRevision);
+          if (!session.queue.some((item) => item.id === command.messageId)) throw new GatewayError(409, "queue_claimed", "This message has already been claimed or removed.");
+          return { queueRevision: session.queueRevision + 1, queue: session.queue.filter((item) => item.id !== command.messageId) };
+        });
+        emit("queue.removed", session, { actor, messageId: command.messageId }); return {};
+      }
+      case "queue.reorder": {
+        const session = updateSession(command.sessionId, (session) => {
+          expect(session.queueRevision, command.expectedRevision);
+          const queue = command.messageIds.flatMap((id) => session.queue.find((item) => item.id === id) ?? []);
+          if (new Set(queue).size !== session.queue.length || command.messageIds.length !== session.queue.length) throw new GatewayError(409, "queue_conflict", "Reorder must contain every unclaimed message exactly once.");
+          return { queue, queueRevision: session.queueRevision + 1 };
+        });
+        emit("queue.reordered", session, { actor, messageIds: command.messageIds }); return {};
       }
       case "session.stop": {
         const session = updateSession(command.sessionId, (session) => session.turnId ? { status: "stopped", turnId: null, pendingApproval: null } : {});
@@ -149,11 +182,17 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         return send(response, 200, { deviceId: device.id, token: device.token, profileId: device.profileId, protocolVersion: PROTOCOL_VERSION });
       }
       const device = authenticate(bearer(request), header(request, "x-moguri-profile"));
-      if (request.method === "GET" && url.pathname === "/phone/v1/snapshot") return send(response, 200, snapshot);
+      if (request.method === "GET" && url.pathname === "/phone/v1/snapshot") {
+        snapshotReads++;
+        if (droppedSnapshots > 0) { droppedSnapshots--; request.socket.destroy(); return; }
+        await snapshotGate;
+        return send(response, 200, snapshot);
+      }
       if (request.method === "POST" && url.pathname === "/phone/v1/device/revoke") { revoke(device.id); return send(response, 200, { revoked: true }); }
       if (request.method === "POST" && url.pathname === "/phone/v1/command-receipt") {
         const body = await readJson(request) as { id?: string } | null;
         const result = body?.id ? receipts.get(body.id) : undefined;
+        if (result && pendingReceipts > 0) { pendingReceipts--; return send(response, 200, { status: "pending" }); }
         return send(response, 200, result ? { status: "committed", result } : { status: "unknown" });
       }
       if (request.method === "POST" && url.pathname === "/phone/v1/commands") {
@@ -166,6 +205,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         const result = { id: envelope.id, ...(apply(device, envelope.command) as object) };
         receipts.set(envelope.id, result);
         commands.push({ id: envelope.id, deviceId: device.id, command: envelope.command });
+        if (droppedReplies > 0) { droppedReplies--; request.socket.destroy(); return; }
         return send(response, 200, result);
       }
       throw new GatewayError(404, "not_found", "No such gateway route.");
@@ -225,6 +265,17 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     newPairingCode: (code: string, ttlMs = 10 * 60_000) => { pairing = { code, expiresAt: Date.now() + ttlMs }; },
     revoke,
     liveSockets: () => sockets.size,
+    snapshotReads: () => snapshotReads,
+    /** Holds every snapshot reply, like a large profile on a slow link, until the returned function is called. */
+    holdSnapshots: () => { const gate = Promise.withResolvers<void>(); snapshotGate = gate.promise; return gate.resolve; },
+    /** Cuts the connection on the next snapshot reads. */
+    dropSnapshots: (count: number) => { droppedSnapshots = count; },
+    /** Applies the next command but loses its reply; its receipt then reads "pending" the given number of times. */
+    dropNextReply: (pending = 0) => { droppedReplies = 1; pendingReceipts = pending; },
+    /** Starts the first queued prompt, like the service does when a turn ends. */
+    claimQueued: (sessionId: string) => emit("queue.claimed", updateSession(sessionId, (session) => ({ queue: session.queue.slice(1), queueRevision: session.queueRevision + 1 })), {}),
+    /** Streams unrelated events, like a running session does. */
+    streamEvents: (count: number) => { for (let index = 0; index < count; index++) emit("tool.output", snapshot.sessions[0] ?? null, { text: "." }); },
     close: () => new Promise<void>((resolve, reject) => {
       for (const socket of sockets.keys()) socket.terminate();
       wss.close();
