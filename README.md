@@ -4,15 +4,15 @@
 
 Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your phone. A small installable web app (PWA) for Android and iOS that talks to your own running Moguri through its scoped **phone gateway**, reached privately over [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve).
 
-> **Status: alpha.** The real phone gateway (pairing, device credentials, scope enforcement) shipped in moguri-dev/moguri-sdk#32; this client pins `@moguri-dev/sdk` 0.32.9 (protocol 130). Tests run against a fake gateway that implements the same contract, plus starting a session and editing, moving or deleting queued prompts, which the real gateway does not allow yet. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
+> **Status: alpha.** The real phone gateway (pairing, device credentials, scope enforcement) shipped in moguri-dev/moguri-sdk#32; this client pins `@moguri-dev/sdk` 0.32.12 (protocol 131). Tests run against a fake gateway that implements the same contract. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
 
 ## What it does
 
 - **Inbox first:** questions, approvals and errors that need you.
 - **Sessions** in the desktop's priority order, with the project name before each title.
-- **New session** in an existing project or as a free chat. The real gateway does not allow this yet (checked up to `@moguri-dev/sdk` 0.32.10); until it does, the app shows its refusal.
+- **New session** in an existing project or as a free chat, with the defaults set on the computer.
 - **Chat:** read the conversation with Markdown and links (tool calls fold into steps you can open), copy any prompt, reply or code block, send a prompt, steer or queue while work runs, send a queued prompt now, **Stop**.
-- **Queue:** copy, edit, move and delete queued prompts. Like New session, editing, moving and deleting need a gateway that allows them ([what the gateway still needs](docs/gateway-contract.md#waiting-for-the-gateway)). Until the gateway can queue a prompt directly, the phone queues through the session's shared draft, so it replaces a prompt left unsent on the computer.
+- **Queue:** copy, edit, move and delete queued prompts. The phone queues through the session's shared draft, so it replaces a prompt left unsent on the computer ([why](docs/gateway-contract.md#queueing-through-the-draft)).
 - **Answer** structured questions (single or batched) and **allow or deny** one tool call.
 - Dark and light themes follow the phone. Works one-handed with 44 px touch targets.
 

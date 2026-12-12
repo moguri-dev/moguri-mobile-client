@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { assertPhoneCommand, AWAITING_GATEWAY_SCOPE, PHONE_COMMAND_TYPES, PhoneScopeError } from "../src/gateway/scope.ts";
+import { PHONE_COMMAND_TYPES as GATEWAY_COMMAND_TYPES } from "@moguri-dev/sdk";
+import { assertPhoneCommand, PHONE_COMMAND_TYPES, PhoneScopeError } from "../src/gateway/scope.ts";
 
 describe("phone command scope", () => {
   it("allows exactly the starting, steering, answering and stopping commands", () => {
     expect([...PHONE_COMMAND_TYPES].sort()).toEqual(["approval.respond", "attention.acknowledge", "draft.save", "message.send",
       "question.answer", "question.answer_batch", "queue.edit", "queue.remove", "queue.reorder", "queue.send-now", "session.create", "session.stop"]);
   });
-  it("lists the commands the shipped gateway still refuses, and every other command it allows", () => {
-    const shipped = ["draft.save", "message.send", "queue.send-now", "session.stop", "approval.respond", "question.answer", "question.answer_batch", "attention.acknowledge"];
-    expect([...PHONE_COMMAND_TYPES].sort()).toEqual([...shipped, ...AWAITING_GATEWAY_SCOPE].sort());
+  it("sends only commands the pinned gateway allows, and leaves queue.add unused", () => {
+    const gateway: readonly string[] = GATEWAY_COMMAND_TYPES;
+    expect(PHONE_COMMAND_TYPES.filter((type) => !gateway.includes(type))).toEqual([]);
+    expect(gateway.filter((type) => !(PHONE_COMMAND_TYPES as readonly string[]).includes(type))).toEqual(["queue.add"]);
   });
   it("edits the text of a queued prompt but not its attachments", () => {
     const edit = { type: "queue.edit", sessionId: "s", messageId: "m", expectedRevision: 1, text: "New text" };

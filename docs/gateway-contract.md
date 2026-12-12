@@ -62,24 +62,16 @@ Defined once in [`src/gateway/scope.ts`](../src/gateway/scope.ts) and enforced o
 | `draft.save`, `message.send` | Send, steer, queue or interrupt with a prompt (via the SDK `DraftEditor`) |
 | `queue.send-now` | Send a queued prompt now |
 | `queue.edit`, `queue.reorder`, `queue.remove` | Edit the text of a queued prompt (`attachments` is refused), change the order or delete one |
-
-### Waiting for the gateway
-
-The shipped gateway (up to `@moguri-dev/sdk` 0.32.10) allows only `draft.save`, `message.send`, `queue.send-now`, `session.stop`, `approval.respond`, `question.answer`, `question.answer_batch` and `attention.acknowledge`. For anything else it answers `403 phone_scope`, and the app shows that message. The phone needs these added (`AWAITING_GATEWAY_SCOPE` in `scope.ts`):
-
-| Command | Status in moguri-sdk#54 |
-| --- | --- |
-| `session.create` | Added, with `projectId`, `title` and `workspaceMode`. The phone sends only `projectId`. |
-| `queue.edit`, `queue.reorder`, `queue.remove` | Not added yet |
-| A command that queues a prompt without the draft | Being added; name not known yet |
-
-Until that last command exists, the phone queues through the session's one shared draft: `draft.save`, then `message.send`. A prompt left unsent on the computer shows in the phone's composer, and whatever the phone sends replaces it. If the computer saves the draft at the same moment, the phone gets `revision_conflict` and keeps both texts for you to choose.
 | `session.stop` | Stop running work |
 | `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. |
 | `question.answer`, `question.answer_batch` | Answer structured questions |
 | `attention.acknowledge` | Mark Inbox items read (not an answer or approval) |
 
 Everything else is refused, including settings, permissions, policy, credentials, provider login, autonomy or Env changes, session deletion and terminal input.
+
+### Queueing through the draft
+
+From protocol 131 (`@moguri-dev/sdk` 0.32.12) the gateway allows every command above. It also allows `queue.add`, which queues a prompt without the session's shared draft; the phone does not send it yet. The phone queues through the session's one shared draft: `draft.save`, then `message.send`. A prompt left unsent on the computer shows in the phone's composer, and whatever the phone sends replaces it. If the computer saves the draft at the same moment, the phone gets `revision_conflict` and keeps both texts for you to choose.
 
 ## Provenance and replay
 
