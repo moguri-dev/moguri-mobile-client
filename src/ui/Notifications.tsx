@@ -8,7 +8,7 @@ import { useAction } from "./hooks.ts";
 export function Notifications({ client, origin, credential }: { client: PhoneClient; origin: string; credential: DeviceCredential }) {
   const [support, setSupport] = useState<PushSupport | null>(null);
   const { busy, error, run } = useAction();
-  useEffect(() => { pushSupport().then(setSupport, (failure: unknown) => { console.error("Checking notification support failed.", failure); setSupport({ state: "unsupported", via: null }); }); }, []);
+  useEffect(() => { pushSupport({ origin, credential }).then(setSupport, (failure: unknown) => { console.error("Checking notification support failed.", failure); setSupport({ state: "unsupported", via: null }); }); }, [origin, credential]);
   if (!support || support.state === "unsupported") return null;
   const on = support.state === "on";
   return (

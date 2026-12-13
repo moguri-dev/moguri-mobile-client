@@ -1,8 +1,9 @@
+import { PROTOCOL_VERSION } from "@moguri-dev/sdk";
 import type { DeviceCredential } from "./credential.ts";
 import type { PhoneClient, PushSubscriptionKeys } from "./client.ts";
 
 /** The native Android shell: it keeps its own metadata-only connection to the gateway, because a WebView has no Web Push. */
-interface AndroidBridge { notificationsEnabled(): boolean; enableNotifications(origin: string, token: string, profileId: string): void; disableNotifications(): void }
+interface AndroidBridge { notificationsEnabled(): boolean; enableNotifications(origin: string, token: string, profileId: string, protocolVersion: number): void; disableNotifications(): void }
 declare global { interface Window { MoguriAndroid?: AndroidBridge } }
 
 export type PushState = "on" | "off" | "denied" | "unsupported";
@@ -25,9 +26,14 @@ export function subscriptionKeys(subscription: Pick<PushSubscription, "toJSON">)
   return { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } };
 }
 
-export async function pushSupport(): Promise<PushSupport> {
+/** With `current`, an Android shell that has notifications on gets this page's credential and protocol again, so a desktop update never strands it. */
+export async function pushSupport(current?: { origin: string; credential: DeviceCredential }): Promise<PushSupport> {
   const bridge = android();
-  if (bridge) return { state: bridge.notificationsEnabled() ? "on" : "off", via: "android" };
+  if (bridge) {
+    const on = bridge.notificationsEnabled();
+    if (on && current) bridge.enableNotifications(current.origin, current.credential.token, current.credential.profileId, PROTOCOL_VERSION);
+    return { state: on ? "on" : "off", via: "android" };
+  }
   if (!webPush()) return { state: "unsupported", via: null };
   if (Notification.permission === "denied") return { state: "denied", via: "web-push" };
   const registration = await navigator.serviceWorker.getRegistration();
@@ -39,7 +45,7 @@ export async function enablePush(client: PhoneClient, origin: string, credential
   // Asking the gateway first keeps the permission prompt away from a user whose computer has notifications off.
   const { publicKey } = await client.pushKey();
   const bridge = android();
-  if (bridge) { bridge.enableNotifications(origin, credential.token, credential.profileId); return { state: "on", via: "android" }; }
+  if (bridge) { bridge.enableNotifications(origin, credential.token, credential.profileId, PROTOCOL_VERSION); return { state: "on", via: "android" }; }
   if (!webPush()) throw new Error("This browser cannot receive notifications. On iPhone, add Moguri to your Home Screen first.");
   if (await Notification.requestPermission() !== "granted") return { state: "denied", via: "web-push" };
   const registration = await navigator.serviceWorker.ready;

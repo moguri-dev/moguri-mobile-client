@@ -277,7 +277,7 @@ test("turns notifications on and off through the Android shell, and opens the se
     let enabled = false;
     Object.assign(window, { bridgeCalls: calls, MoguriAndroid: {
       notificationsEnabled: () => enabled,
-      enableNotifications: (origin: string, token: string, profileId: string) => { enabled = true; calls.push(`on ${origin} ${token.length >= 32} ${profileId}`); },
+      enableNotifications: (origin: string, token: string, profileId: string, protocolVersion: number) => { enabled = true; calls.push(`on ${origin} ${token.length >= 32} ${profileId} ${protocolVersion > 0}`); },
       disableNotifications: () => { enabled = false; calls.push("off"); },
     } });
   });
@@ -285,7 +285,7 @@ test("turns notifications on and off through the Android shell, and opens the se
   await page.getByRole("button", { name: "Turn on notifications" }).click();
   await page.getByRole("button", { name: "Notifications on" }).click();
   await expect(page.getByRole("button", { name: "Turn on notifications" })).toBeVisible();
-  expect(await page.evaluate(() => (window as unknown as { bridgeCalls: string[] }).bridgeCalls)).toEqual([`on ${gateway.origin} true fixture-profile`, "off"]);
+  expect(await page.evaluate(() => (window as unknown as { bridgeCalls: string[] }).bridgeCalls)).toEqual([`on ${gateway.origin} true fixture-profile true`, "off"]);
   await page.evaluate(() => { location.hash = "#session=session-done"; });
   await expect(page.getByRole("heading", { name: /Tidy the demo README/ })).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");

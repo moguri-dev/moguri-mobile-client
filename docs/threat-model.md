@@ -37,4 +37,4 @@ You can already steer Moguri from a phone with Tailscale SSH (or Mosh) and a ter
 A notification is metadata only: its kind (needs input, finished, failed), the session ID and a time. Titles, prompts, paths and output never leave your computer in one; the app shows a fixed sentence and opens the session when tapped.
 
 - **Browsers (Web Push):** the gateway sends an encrypted message to your browser vendor's push service (Apple, Google, Mozilla). That service learns that your computer notified this browser and when, not why.
-- **Android app:** no push service is involved. The app holds a metadata-only connection to your gateway over your tailnet while notifications are on, and shows an ongoing "connected" notice as Android requires. It keeps the device token in app-private storage for that connection.
+- **Android app:** no push service is involved. The app holds a metadata-only connection to your gateway over your tailnet while notifications are on, and shows an ongoing "connected" notice as Android requires. It keeps the device token in app-private storage for that connection, and the page hands it the current token and protocol version each time it opens.
