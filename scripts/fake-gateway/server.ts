@@ -12,9 +12,12 @@ import { FIXTURE_PROFILE, fixtureSnapshot, session as fixtureSession } from "./f
  * A fake phone gateway that speaks the contract in docs/gateway-contract.md against generated fixtures.
  * It exists for development and tests only; the real gateway lives in @moguri-dev/sdk and talks to the real service.
  */
-export interface FakeGatewayOptions { port?: number; staticDir?: string; pairingCode?: string; pairingTtlMs?: number }
+export interface FakeGatewayOptions { port?: number; staticDir?: string; pairingCode?: string; pairingTtlMs?: number; terminals?: boolean; notifications?: boolean }
 interface Device { id: string; name: string; token: string; profileId: string; revoked: boolean }
 export interface CommandRecord { id: string; deviceId: string; command: Command }
+
+/** A generated P-256 public point (65 bytes, base64url). It signs nothing. */
+const FIXTURE_PUSH_KEY = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString("base64url");
 
 class GatewayError extends Error { constructor(readonly status: number, readonly code: string, message: string) { super(message); } }
 
@@ -27,6 +30,14 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   const receipts = new Map<string, unknown>();
   const commands: CommandRecord[] = [];
   const sockets = new Map<WebSocket, Device>();
+  // A terminal here is an echo: it shows a prompt, repeats what was typed and answers each line with a fixed, generated reply.
+  const terminalOutput = new Map<string, string>();
+  const subscriptions = new Map<string, unknown>();
+  const settings = { terminals: options.terminals ?? true, notifications: options.notifications ?? true };
+  const agentCommands = [
+    { id: "activity-2", subject: "npm test -- fixtures", status: "completed", output: "fixture suite: 3 passed\n" },
+    { id: "activity-1", subject: "wc -l README.md", status: "completed", output: "12 README.md\n" },
+  ];
   let snapshotReads = 0, droppedSnapshots = 0, droppedReplies = 0, pendingReceipts = 0, snapshotGate: Promise<void> = Promise.resolve();
 
   const send = (response: ServerResponse, status: number, body: unknown) => {
@@ -164,6 +175,20 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         snapshot = { ...snapshot, attention: snapshot.attention.map((entry) => ids.has(entry.id) ? { ...entry, acknowledged: true } : entry) };
         emit("attention.acknowledged", null, { actor, attentionIds: command.attentionIds }); return {};
       }
+      case "terminal.open": {
+        const session = snapshot.sessions.find((entry) => entry.id === command.sessionId);
+        if (!session) throw new GatewayError(404, "session_not_found", "That session no longer exists.");
+        const terminalId = `terminal-${randomUUID().slice(0, 8)}`;
+        terminalOutput.set(terminalId, "\u001b[32mfixture\u001b[0m $ ");
+        snapshot = { ...snapshot, terminals: [...snapshot.terminals, { id: terminalId, sessionId: session.id, projectId: session.projectId, title: "Terminal", pid: null,
+          cols: command.cols, rows: command.rows, status: "running", diagnostic: null }] };
+        emit("terminal.changed", session, { actor }); return { terminalId };
+      }
+      case "terminal.close": {
+        if (!snapshot.terminals.some((terminal) => terminal.id === command.terminalId)) throw new GatewayError(404, "terminal_missing", "Terminal is outside this profile.");
+        snapshot = { ...snapshot, terminals: snapshot.terminals.map((terminal) => terminal.id === command.terminalId ? { ...terminal, status: "closed" as const } : terminal) };
+        emit("terminal.changed", null, { actor }); return {};
+      }
       default: throw new GatewayError(403, "phone_scope", `A paired phone cannot send "${command.type}".`);
     }
   };
@@ -189,6 +214,47 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         return send(response, 200, snapshot);
       }
       if (request.method === "POST" && url.pathname === "/phone/v1/device/revoke") { revoke(device.id); return send(response, 200, { revoked: true }); }
+      if (url.pathname.startsWith("/phone/v1/push/")) {
+        if (!settings.notifications) throw new GatewayError(403, "phone_notifications_off", "Phone notifications are off. Turn them on in Settings → Integrations → Phone.");
+        if (request.method === "GET" && url.pathname === "/phone/v1/push/key") return send(response, 200, { publicKey: FIXTURE_PUSH_KEY, subscribed: subscriptions.has(device.id) });
+        if (request.method === "POST" && url.pathname === "/phone/v1/push/subscribe") {
+          const body = await readJson(request) as { subscription?: { endpoint?: unknown } } | null;
+          if (typeof body?.subscription?.endpoint !== "string") throw new GatewayError(400, "push_subscription", "The push subscription is not valid.");
+          subscriptions.set(device.id, body.subscription); return send(response, 200, { subscribed: true });
+        }
+        if (request.method === "POST" && url.pathname === "/phone/v1/push/unsubscribe") { subscriptions.delete(device.id); return send(response, 200, { subscribed: false }); }
+        throw new GatewayError(404, "not_found", "No such gateway route.");
+      }
+      if (request.method === "POST" && (url.pathname === "/phone/v1/terminal" || url.pathname === "/phone/v1/query")) {
+        if (!settings.terminals) throw new GatewayError(403, "phone_terminals_off", "Phone terminals are off. Turn them on in Settings → Integrations → Phone.");
+        const body = await readJson(request) as Record<string, unknown> | null;
+        if (url.pathname === "/phone/v1/terminal") {
+          const id = String(body?.terminalId), current = terminalOutput.get(id);
+          if (current === undefined || !snapshot.terminals.some((terminal) => terminal.id === id && terminal.status === "running")) throw new GatewayError(404, "terminal_missing", "Terminal is outside this profile.");
+          if (body?.action === "input" && typeof body.data === "string") {
+            const typed = body.data.replace(/\r/g, "\r\n");
+            terminalOutput.set(id, current + typed + (body.data.endsWith("\r") ? `ran: ${body.data.trim()}\r\nfixture $ ` : ""));
+          }
+          return send(response, 200, { accepted: true });
+        }
+        if (body?.type === "terminal.read") {
+          const terminal = snapshot.terminals.find((entry) => entry.id === body.terminalId), data = terminalOutput.get(String(body.terminalId));
+          if (!terminal || data === undefined) throw new GatewayError(404, "terminal_missing", "Terminal is outside this profile.");
+          const offset = Math.min(Number(body.offset) || 0, data.length);
+          return send(response, 200, { type: "terminal.read", terminal, data: data.slice(offset), baseOffset: offset, nextOffset: data.length });
+        }
+        if ((body?.type === "activity.list" || body?.type === "activity.read") && body.toolName === "run_command") {
+          const entry = (command: (typeof agentCommands)[number], sequence: number) => ({ id: command.id, sessionId: body.sessionId, turnId: null, stepId: null, messageId: null, sequence, updatedSequence: sequence,
+            source: "tool", actor: "model", toolName: "run_command", env: "Local", kind: "command", label: "Ran a command", subject: command.subject, status: command.status,
+            startedAt: null, finishedAt: null, durationMs: null, durationBasis: "observed-lifecycle", outputBytes: command.output.length, outputBasis: "retained-utf8", hasArguments: true, hasOutput: true });
+          const listed = body.sessionId === "session-done" ? agentCommands : [];
+          if (body.type === "activity.list") return send(response, 200, { type: "activity.list", activity: { sessionId: body.sessionId, entries: listed.map((command, index) => entry(command, listed.length - index)), nextBefore: null, current: [], currentCount: 0, messageOrder: [] } });
+          const found = listed.find((command) => command.id === body.activityId);
+          if (!found) throw new GatewayError(404, "activity_missing", "That command is not in this session.");
+          return send(response, 200, { type: "activity.read", entry: entry(found, 1), part: "output", content: { text: found.output, bytes: found.output.length, offset: 0, nextOffset: null } });
+        }
+        throw new GatewayError(403, "phone_scope", "A paired phone cannot read that. Use Moguri on your computer.");
+      }
       if (request.method === "POST" && url.pathname === "/phone/v1/command-receipt") {
         const body = await readJson(request) as { id?: string } | null;
         const result = body?.id ? receipts.get(body.id) : undefined;
@@ -265,6 +331,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     newPairingCode: (code: string, ttlMs = 10 * 60_000) => { pairing = { code, expiresAt: Date.now() + ttlMs }; },
     revoke,
     liveSockets: () => sockets.size,
+    pushSubscriptions: () => [...subscriptions.keys()],
     snapshotReads: () => snapshotReads,
     /** Holds every snapshot reply, like a large profile on a slow link, until the returned function is called. */
     holdSnapshots: () => { const gate = Promise.withResolvers<void>(); snapshotGate = gate.promise; return gate.resolve; },

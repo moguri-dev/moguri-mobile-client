@@ -1,4 +1,4 @@
-import { ClientError, MoguriClient, PROTOCOL_VERSION, type Command, type CommandResult, type Connection } from "@moguri-dev/sdk";
+import { ClientError, MoguriClient, PROTOCOL_VERSION, type ActivityContent, type ActivityEntry, type Command, type CommandResult, type Connection, type SessionActivity, type TerminalInput, type TerminalState } from "@moguri-dev/sdk";
 import type { DeviceCredential } from "./credential.ts";
 import { GATEWAY_PREFIX } from "./pairing.ts";
 import { assertPhoneCommand } from "./scope.ts";
@@ -12,6 +12,11 @@ const MAX_READ_GAP_MS = 10_000;
 const RECEIPT_WAIT_MS = 30_000;
 const RECEIPT_POLL_MS = 500;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The agent's own shell commands are the only activity a phone may read. */
+const AGENT_COMMAND_TOOL = "run_command";
+export interface TerminalChunk { terminal: TerminalState; data: string; baseOffset: number; nextOffset: number }
+export interface PushSubscriptionKeys { endpoint: string; keys: { p256dh: string; auth: string } }
 
 export function gatewayConnection(origin: string, credential: DeviceCredential): Connection {
   const url = new URL(origin);
@@ -70,6 +75,24 @@ export class PhoneClient extends MoguriClient {
     void confirmed.then(forget, forget);
     return Promise.race([reply.promise, confirmed]);
   }
+  /** Keystrokes or a resize for one of this profile's terminals. Needs the gateway's terminals switch. */
+  async typeTerminal(input: TerminalInput): Promise<void> { await this.send("/v1/terminal", input); }
+  /** Retained terminal output from a byte offset. `baseOffset` moves forward when older output was dropped. */
+  readTerminal(terminalId: string, offset: number, signal?: AbortSignal): Promise<TerminalChunk> {
+    return this.send("/v1/query", { type: "terminal.read", terminalId, offset, limit: 65536 }, signal) as Promise<TerminalChunk>;
+  }
+  /** The commands the agent ran in this session, newest first. */
+  async agentCommands(sessionId: string, signal?: AbortSignal): Promise<SessionActivity> {
+    const result = await this.send("/v1/query", { type: "activity.list", sessionId, toolName: AGENT_COMMAND_TOOL, limit: 40 }, signal) as { activity: SessionActivity };
+    return result.activity;
+  }
+  /** The end of one agent command's retained output. */
+  agentCommandOutput(sessionId: string, activityId: string, signal?: AbortSignal): Promise<{ entry: ActivityEntry; content: ActivityContent | null }> {
+    return this.send("/v1/query", { type: "activity.read", sessionId, activityId, part: "output", toolName: AGENT_COMMAND_TOOL, tail: true }, signal) as Promise<{ entry: ActivityEntry; content: ActivityContent | null }>;
+  }
+  pushKey(): Promise<{ publicKey: string; subscribed: boolean }> { return this.send("/v1/push/key") as Promise<{ publicKey: string; subscribed: boolean }>; }
+  async pushSubscribe(subscription: PushSubscriptionKeys): Promise<void> { await this.send("/v1/push/subscribe", { subscription }); }
+  async pushUnsubscribe(): Promise<void> { await this.send("/v1/push/unsubscribe", {}); }
   /** Every event asks for a full snapshot. While connected, reads are spaced by how long the last one took, unless a user action waits for one. */
   override refresh(): Promise<void> {
     const wait = this.urgent || this.getState().status !== "connected" ? 0 : this.nextRead - Date.now();

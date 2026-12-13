@@ -1,0 +1,66 @@
+import type { DeviceCredential } from "./credential.ts";
+import type { PhoneClient, PushSubscriptionKeys } from "./client.ts";
+
+/** The native Android shell: it keeps its own metadata-only connection to the gateway, because a WebView has no Web Push. */
+interface AndroidBridge { notificationsEnabled(): boolean; enableNotifications(origin: string, token: string, profileId: string): void; disableNotifications(): void }
+declare global { interface Window { MoguriAndroid?: AndroidBridge } }
+
+export type PushState = "on" | "off" | "denied" | "unsupported";
+export interface PushSupport { state: PushState; via: "android" | "web-push" | null }
+
+const android = (): AndroidBridge | null => typeof window !== "undefined" && window.MoguriAndroid ? window.MoguriAndroid : null;
+const webPush = (): boolean => typeof navigator !== "undefined" && "serviceWorker" in navigator && typeof window !== "undefined" && "PushManager" in window && "Notification" in window;
+
+/** A VAPID public key as the bytes `pushManager.subscribe` wants. */
+export function applicationServerKey(base64url: string): Uint8Array<ArrayBuffer> {
+  const padded = base64url.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(base64url.length / 4) * 4, "=");
+  const raw = atob(padded), bytes = new Uint8Array(new ArrayBuffer(raw.length));
+  for (let index = 0; index < raw.length; index++) bytes[index] = raw.charCodeAt(index);
+  return bytes;
+}
+
+export function subscriptionKeys(subscription: Pick<PushSubscription, "toJSON">): PushSubscriptionKeys {
+  const { endpoint, keys } = subscription.toJSON();
+  if (!endpoint || !keys?.p256dh || !keys.auth) throw new Error("This browser returned an incomplete push subscription.");
+  return { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } };
+}
+
+export async function pushSupport(): Promise<PushSupport> {
+  const bridge = android();
+  if (bridge) return { state: bridge.notificationsEnabled() ? "on" : "off", via: "android" };
+  if (!webPush()) return { state: "unsupported", via: null };
+  if (Notification.permission === "denied") return { state: "denied", via: "web-push" };
+  const registration = await navigator.serviceWorker.getRegistration();
+  return { state: await registration?.pushManager.getSubscription() ? "on" : "off", via: "web-push" };
+}
+
+/** Turns notifications on for this phone. Nothing is sent until the gateway's own notifications switch is on. */
+export async function enablePush(client: PhoneClient, origin: string, credential: DeviceCredential): Promise<PushSupport> {
+  // Asking the gateway first keeps the permission prompt away from a user whose computer has notifications off.
+  const { publicKey } = await client.pushKey();
+  const bridge = android();
+  if (bridge) { bridge.enableNotifications(origin, credential.token, credential.profileId); return { state: "on", via: "android" }; }
+  if (!webPush()) throw new Error("This browser cannot receive notifications. On iPhone, add Moguri to your Home Screen first.");
+  if (await Notification.requestPermission() !== "granted") return { state: "denied", via: "web-push" };
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.getSubscription() ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey(publicKey) });
+  await client.pushSubscribe(subscriptionKeys(subscription));
+  return { state: "on", via: "web-push" };
+}
+
+export async function disablePush(client: PhoneClient): Promise<PushSupport> {
+  const bridge = android();
+  if (bridge) { bridge.disableNotifications(); return { state: "off", via: "android" }; }
+  const registration = webPush() ? await navigator.serviceWorker.getRegistration() : undefined;
+  const subscription = await registration?.pushManager.getSubscription();
+  // The gateway forgets the subscription first, so a failed browser unsubscribe cannot leave it sending.
+  await client.pushUnsubscribe();
+  await subscription?.unsubscribe();
+  return { state: "off", via: webPush() ? "web-push" : null };
+}
+
+/** `#session=<id>` is how a tapped notification names the session to open. */
+export function sessionFromHash(hash: string): string | null {
+  const match = /(?:^#|&)session=([^&]+)/.exec(hash);
+  return match?.[1] ? decodeURIComponent(match[1]) : null;
+}

@@ -36,6 +36,12 @@ The data routes mirror the local service's `/v1` routes, so the client reuses `M
 | `POST /phone/v1/commands` | `CommandEnvelope` | `CommandResult`, or `403 phone_scope` for any command outside the scope below |
 | `POST /phone/v1/command-receipt` | `CommandEnvelope` | `{ status: "committed", result }`, `{ status: "pending" }` or `{ status: "unknown" }` |
 | `POST /phone/v1/device/revoke` | none | `{ revoked: true }`; the device revokes itself |
+| `POST /phone/v1/terminal` | `{ action: "input", terminalId, data }` or `{ action: "resize", terminalId, cols, rows }` | `{ accepted: true }`. Needs the gateway's **terminals** switch. |
+| `POST /phone/v1/query` | `{ type: "terminal.read", terminalId, offset, limit }`, or `activity.list` / `activity.read` with `toolName: "run_command"` | The service's query reply. Every other read is `403 phone_scope`. Needs the **terminals** switch. |
+| `GET /phone/v1/push/key` | none | `{ publicKey, subscribed }`: the gateway's VAPID key. Needs the **notifications** switch, like the two routes below. |
+| `POST /phone/v1/push/subscribe` | `{ subscription: { endpoint, keys: { p256dh, auth } } }` | `{ subscribed: true }` |
+| `POST /phone/v1/push/unsubscribe` | `{}` | `{ subscribed: false }` |
+| `WS /phone/v1/notifications` | first frame as on `/events` | `ready`, then `{ type: "notification", notification: { id, kind, sessionId, at } }`. Used by the Android app. |
 | `WS /phone/v1/events` | first frame `{ type: "authenticate", protocolVersion, token, after, profileId }` | `ready`, `event`, `invalidate` frames as on the service socket |
 
 Errors use the service's shape: `{ "error": { "code": "...", "message": "..." } }`.
@@ -47,6 +53,7 @@ Errors use the service's shape: `{ "error": { "code": "...", "message": "..." } 
 | `identity_not_allowed`, `origin_denied` | 403 | Not reached through Serve by an allowed login. Keep the credential; show the error. |
 | `protocol_mismatch` | 409 | Update the phone app or Moguri. |
 | `pairing_code`, `pairing_expired` | 403 | Ask for a new code. |
+| `phone_terminals_off`, `phone_notifications_off` | 403 | The switch is off on the computer. Show the message; it says where to turn it on. |
 | `phone_scope` | 403 | Command outside the phone scope. Never retried. |
 | `revision_conflict`, `question_closed`, `approval_resolved` | 409 | Another client acted first; nothing was applied. |
 
@@ -66,8 +73,13 @@ Defined once in [`src/gateway/scope.ts`](../src/gateway/scope.ts) and enforced o
 | `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. |
 | `question.answer`, `question.answer_batch` | Answer structured questions |
 | `attention.acknowledge` | Mark Inbox items read (not an answer or approval) |
+| `terminal.open`, `terminal.close` | Open a terminal in the session's own folder (`root` and `scriptId` are refused) and close one. Only while the gateway's terminals switch is on. |
 
-Everything else is refused, including settings, permissions, policy, credentials, provider login, autonomy or Env changes, session deletion and terminal input.
+Everything else is refused, including settings, permissions, policy, credentials, provider login, autonomy or Env changes and session deletion.
+
+## Terminals and notifications (protocol 132)
+
+Both are off by default and switched on per gateway on the computer. Terminal keystrokes go through `POST /phone/v1/terminal`, not through a command, and output is read by polling `terminal.read` from the last `nextOffset`; a reply whose `baseOffset` is past the offset asked for means older output was dropped. A push message and a `/notifications` frame carry the same metadata-only notification, so the client supplies the words.
 
 ### Queueing through the draft
 

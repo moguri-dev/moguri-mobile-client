@@ -37,6 +37,33 @@ describe("phone client against the fake gateway", () => {
     expect(new Set(gateway.commands.map((entry) => entry.deviceId))).toEqual(new Set([credential.deviceId]));
   });
 
+  it("opens the session's terminal, types into it and reads what it printed", async () => {
+    const { terminalId } = await client.command({ type: "terminal.open", sessionId: "session-done", cols: 80, rows: 24 }) as { terminalId: string };
+    await waitFor(() => client.getState().snapshot!.terminals.some((terminal) => terminal.id === terminalId), "terminal");
+    const first = await client.readTerminal(terminalId, 0);
+    await client.typeTerminal({ action: "input", terminalId, data: "echo generated\r" });
+    const next = await client.readTerminal(terminalId, first.nextOffset);
+    expect(next.baseOffset).toBe(first.nextOffset);
+    expect(next.data).toContain("ran: echo generated");
+    await client.command({ type: "terminal.close", terminalId });
+    await expect(client.typeTerminal({ action: "input", terminalId, data: "x" })).rejects.toMatchObject({ code: "terminal_missing" });
+  });
+
+  it("reads the agent's commands and one command's output, and nothing else", async () => {
+    const activity = await client.agentCommands("session-done");
+    expect(activity.entries.map((entry) => entry.subject)).toEqual(["npm test -- fixtures", "wc -l README.md"]);
+    expect((await client.agentCommandOutput("session-done", "activity-1")).content?.text).toBe("12 README.md\n");
+  });
+
+  it("registers and removes this phone's push subscription", async () => {
+    expect(await client.pushKey()).toMatchObject({ subscribed: false });
+    await client.pushSubscribe({ endpoint: "https://push.example.invalid/generated", keys: { p256dh: "generated-key", auth: "generated-auth" } });
+    expect(gateway.pushSubscriptions()).toEqual([credential.deviceId]);
+    expect((await client.pushKey()).subscribed).toBe(true);
+    await client.pushUnsubscribe();
+    expect(gateway.pushSubscriptions()).toEqual([]);
+  });
+
   it.each(["project-sample", null])("starts a session in project %s and sends its first prompt", async (projectId) => {
     const { id } = await client.command({ type: "session.create", projectId });
     await waitFor(() => Boolean(session(id!)), "new session");

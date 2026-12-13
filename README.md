@@ -14,6 +14,9 @@ Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your pho
 - **Chat:** read the conversation with Markdown and links (tool calls fold into steps you can open), copy any prompt, reply or code block, send a prompt, steer or queue while work runs, send a queued prompt now, **Stop**.
 - **Queue:** copy, edit, move and delete queued prompts. The phone queues through the session's shared draft, so it replaces a prompt left unsent on the computer ([why](docs/gateway-contract.md#queueing-through-the-draft)).
 - **Answer** structured questions (single or batched) and **allow or deny** one tool call.
+- **Terminal:** open the session's own terminal, type commands and read what they print (plain output; full-screen programs need the computer). Off until you turn on **Phone terminals** on the computer.
+- **Agent commands:** the commands the agent ran in the session, with each one's output, read-only.
+- **Notifications** when a session needs input, finished or failed. Off by default: turn on **Phone notifications** on the computer, then **Turn on notifications** on the phone. A notification never carries a title, prompt, path or output. Browsers use Web Push (on iPhone, add Moguri to the Home Screen first); the Android app uses its own connection.
 - Dark and light themes follow the phone. Works one-handed with 44 px touch targets.
 
 What a paired phone can and cannot do: [docs/threat-model.md](docs/threat-model.md).

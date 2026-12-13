@@ -17,6 +17,8 @@ export const PHONE_COMMAND_TYPES = [
   "question.answer",
   "question.answer_batch",
   "attention.acknowledge",
+  "terminal.open",
+  "terminal.close",
 ] as const satisfies readonly Command["type"][];
 
 export type PhoneCommandType = (typeof PHONE_COMMAND_TYPES)[number];
@@ -39,6 +41,10 @@ export function assertPhoneCommand(command: { type: string } & Record<string, un
   }
   if (command.type === "queue.edit" && command.attachments !== undefined) {
     throw new PhoneScopeError("A paired phone can edit the text of a queued prompt, but cannot change its attachments.");
+  }
+  // A phone terminal always opens in the session's own folder.
+  if (command.type === "terminal.open" && (command.root !== undefined || command.scriptId !== undefined)) {
+    throw new PhoneScopeError("A paired phone can open a terminal in the session's folder, but cannot choose another folder or a script.");
   }
   // Only the project is the phone's choice, so a new session always gets the Env, model, autonomy and budget set on the computer.
   if (command.type === "session.create") {

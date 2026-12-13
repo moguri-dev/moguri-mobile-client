@@ -5,7 +5,7 @@ import { assertPhoneCommand, PHONE_COMMAND_TYPES, PhoneScopeError } from "../src
 describe("phone command scope", () => {
   it("allows exactly the starting, steering, answering and stopping commands", () => {
     expect([...PHONE_COMMAND_TYPES].sort()).toEqual(["approval.respond", "attention.acknowledge", "draft.save", "message.send",
-      "question.answer", "question.answer_batch", "queue.edit", "queue.remove", "queue.reorder", "queue.send-now", "session.create", "session.stop"]);
+      "question.answer", "question.answer_batch", "queue.edit", "queue.remove", "queue.reorder", "queue.send-now", "session.create", "session.stop", "terminal.close", "terminal.open"]);
   });
   it("sends only commands the pinned gateway allows, and leaves queue.add unused", () => {
     const gateway: readonly string[] = GATEWAY_COMMAND_TYPES;
@@ -31,6 +31,12 @@ describe("phone command scope", () => {
     { projectId: "project-sample", workspaceId: "w" }, { projectFolderId: "f", folderProjects: [] }, { projectId: null, reference: "moguri" },
   ])("refuses a new session with %o", (options) => {
     expect(() => assertPhoneCommand({ type: "session.create", ...options })).toThrow(PhoneScopeError);
+  });
+  it("opens a terminal only in the session's own folder", () => {
+    const open = { type: "terminal.open", sessionId: "s", cols: 80, rows: 24 };
+    expect(() => assertPhoneCommand(open)).not.toThrow();
+    expect(() => assertPhoneCommand({ ...open, root: "/generated/elsewhere" })).toThrow(/folder/);
+    expect(() => assertPhoneCommand({ ...open, scriptId: "script" })).toThrow(/script/);
   });
   it("allows a one-off approval but refuses saving a permission rule", () => {
     expect(() => assertPhoneCommand({ type: "approval.respond", sessionId: "s", approvalId: "a", allow: true })).not.toThrow();
