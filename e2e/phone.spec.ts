@@ -250,3 +250,43 @@ test("unpairs from the phone", async ({ page }) => {
   await expect(page.getByText("This phone was unpaired.")).toBeVisible();
   expect(gateway.devices()[0]?.revoked).toBe(true);
 });
+
+test("opens the session's terminal, runs a command and reads the agent's commands", async ({ page }) => {
+  await openTidySession(page);
+  await page.getByRole("tab", { name: "Terminal" }).click();
+  await page.getByRole("button", { name: "Open terminal" }).click();
+  const output = page.getByLabel("Terminal output");
+  await expect(output).toContainText("fixture $");
+  await page.getByRole("textbox", { name: "Command" }).fill("echo generated");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(output).toContainText("ran: echo generated");
+  await expect(page.getByRole("textbox", { name: "Command" })).toHaveValue("");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "Open terminal" })).toBeVisible();
+  expect(gateway.commands.map((entry) => entry.command.type)).toEqual(["terminal.open", "terminal.close"]);
+  await page.getByRole("tab", { name: "Agent commands" }).click();
+  const commands = page.getByRole("region", { name: "Agent commands" });
+  await commands.getByText("wc -l README.md").click();
+  await expect(commands.getByText("12 README.md")).toBeVisible();
+});
+
+test("turns notifications on and off through the Android shell, and opens the session a notification names", async ({ page }) => {
+  await page.addInitScript(() => {
+    const calls: string[] = [];
+    let enabled = false;
+    Object.assign(window, { bridgeCalls: calls, MoguriAndroid: {
+      notificationsEnabled: () => enabled,
+      enableNotifications: (origin: string, token: string, profileId: string, protocolVersion: number) => { enabled = true; calls.push(`on ${origin} ${token.length >= 32} ${profileId} ${protocolVersion > 0}`); },
+      disableNotifications: () => { enabled = false; calls.push("off"); },
+    } });
+  });
+  await pair(page);
+  await page.getByRole("button", { name: "Turn on notifications" }).click();
+  await page.getByRole("button", { name: "Notifications on" }).click();
+  await expect(page.getByRole("button", { name: "Turn on notifications" })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { bridgeCalls: string[] }).bridgeCalls)).toEqual([`on ${gateway.origin} true fixture-profile true`, "off"]);
+  await page.evaluate(() => { location.hash = "#session=session-done"; });
+  await expect(page.getByRole("heading", { name: /Tidy the demo README/ })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("");
+});

@@ -3,8 +3,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PhoneClient } from "../gateway/client.ts";
 import { clearCredential, loadCredential, type DeviceCredential } from "../gateway/credential.ts";
 import { unpairDevice } from "../gateway/pairing.ts";
+import { sessionFromHash } from "../gateway/push.ts";
 import { Inbox } from "./Inbox.tsx";
 import { NewSession } from "./NewSession.tsx";
+import { Notifications } from "./Notifications.tsx";
 import { PairScreen } from "./PairScreen.tsx";
 import { SessionList } from "./SessionList.tsx";
 import { SessionScreen } from "./SessionScreen.tsx";
@@ -24,7 +26,14 @@ function Connected({ origin, credential, onForget }: { origin: string; credentia
   const client = useMemo(() => new PhoneClient(origin, credential), [origin, credential]);
   const { snapshot, status, error } = useMoguri(client);
   const [tab, setTab] = useState<"inbox" | "sessions">("inbox");
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(() => sessionFromHash(location.hash));
+  useEffect(() => {
+    // A tapped notification opens the app, or focuses it, on `#session=<id>`.
+    const opened = () => { const id = sessionFromHash(location.hash); if (id) { setSessionId(id); history.replaceState(null, "", location.pathname + location.search); } };
+    opened();
+    window.addEventListener("hashchange", opened);
+    return () => window.removeEventListener("hashchange", opened);
+  }, []);
   const [creating, setCreating] = useState(false);
   useEffect(() => {
     client.onRevoked((message) => onForget(message));
@@ -63,6 +72,7 @@ function Connected({ origin, credential, onForget }: { origin: string; credentia
           <button role="tab" aria-selected={tab === "inbox"} onClick={() => setTab("inbox")}>Inbox{unread ? ` (${unread})` : ""}</button>
           <button role="tab" aria-selected={tab === "sessions"} onClick={() => setTab("sessions")}>Sessions</button>
         </nav>
+        <Notifications client={client} origin={origin} credential={credential} />
         {tab === "inbox" ? <Inbox client={client} snapshot={snapshot} onOpen={setSessionId} /> : <SessionList snapshot={snapshot} onOpen={setSessionId} />}
       </main>
     </>

@@ -2,12 +2,14 @@ import { DraftEditor, sessionIndicator, sessionTitle, type Session, type Snapsho
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { sendPrompt } from "../gateway/send.ts";
+import { AgentCommands } from "./AgentCommands.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { useAction } from "./hooks.ts";
 import { describeTool, isBusy, openQuestions, projectName } from "./model.ts";
 import { Queue } from "./Queue.tsx";
 import { RichText } from "./RichText.tsx";
 import { SessionName } from "./SessionName.tsx";
+import { Terminal } from "./Terminal.tsx";
 
 export function SessionScreen({ client, snapshot, session, onBack }: { client: PhoneClient; snapshot: Snapshot; session: Session; onBack: () => void }) {
   const indicator = sessionIndicator(session, snapshot);
@@ -15,6 +17,7 @@ export function SessionScreen({ client, snapshot, session, onBack }: { client: P
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [session.messages.length]);
   const questions = openQuestions(snapshot, session.id);
+  const [view, setView] = useState<"chat" | "terminal" | "commands">("chat");
   return (
     <main className="session">
       <header className="bar">
@@ -30,12 +33,21 @@ export function SessionScreen({ client, snapshot, session, onBack }: { client: P
         )}
       </header>
       {stop.error && <p className="error" role="alert">{stop.error}</p>}
-      <Conversation messages={session.messages} />
-      <div ref={end} />
-      {session.pendingApproval && <ApprovalCard client={client} session={session} approval={session.pendingApproval} />}
-      {questions.length > 0 && <Questions client={client} questions={questions} />}
-      <Queue client={client} session={session} />
-      {session.readOnly || session.status === "archived" ? <p className="hint">This session is read-only.</p> : <Composer client={client} session={session} />}
+      <nav className="tabs" role="tablist" aria-label="Session views">
+        <button role="tab" aria-selected={view === "chat"} onClick={() => setView("chat")}>Chat</button>
+        <button role="tab" aria-selected={view === "terminal"} onClick={() => setView("terminal")}>Terminal</button>
+        <button role="tab" aria-selected={view === "commands"} onClick={() => setView("commands")}>Agent commands</button>
+      </nav>
+      {view === "terminal" && <Terminal client={client} snapshot={snapshot} session={session} />}
+      {view === "commands" && <AgentCommands client={client} session={session} />}
+      {view === "chat" && <>
+        <Conversation messages={session.messages} />
+        <div ref={end} />
+        {session.pendingApproval && <ApprovalCard client={client} session={session} approval={session.pendingApproval} />}
+        {questions.length > 0 && <Questions client={client} questions={questions} />}
+        <Queue client={client} session={session} />
+        {session.readOnly || session.status === "archived" ? <p className="hint">This session is read-only.</p> : <Composer client={client} session={session} />}
+      </>}
     </main>
   );
 }

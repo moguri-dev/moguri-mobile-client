@@ -88,6 +88,14 @@ legend { font-weight: 600; margin-bottom: 8px; white-space: pre-wrap; }
 .queued p { margin: 0; overflow-wrap: anywhere; }
 .queued .text { white-space: pre-wrap; max-height: 9em; overflow-y: auto; }
 .queued button { padding: 0 12px; min-width: 44px; }
+.terminal pre { margin: 0 0 8px; padding: 8px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); font: .78rem/1.35 ui-monospace, Menlo, Consolas, monospace; white-space: pre; overflow: auto; height: 46dvh; max-height: none; }
+.terminal form { display: flex; gap: 8px; }
+.terminal form input { font-family: ui-monospace, Menlo, Consolas, monospace; }
+.commands { list-style: none; padding: 0; margin: 0; }
+.commands summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; overflow: hidden; }
+.commands summary code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; }
+.notify { margin-bottom: 12px; }
+.notify button[aria-pressed="true"] { border-color: var(--ok); color: var(--ok); }
 .composer { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0 calc(8px + env(safe-area-inset-bottom)); margin-top: 12px; }
 .pair { padding-top: 32px; display: grid; gap: 8px; }
 .pair img { margin: 0 auto; }

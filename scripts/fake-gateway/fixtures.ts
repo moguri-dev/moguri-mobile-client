@@ -61,6 +61,6 @@ export function fixtureSnapshot(): Snapshot {
     projects: [{ id: "project-sample", name: "sample-project", path: "/fixtures/sample-project" }],
     sessions, questions, attention, provider: {}, policy: {}, sessionTelemetry: {},
     settings: { revision: 1, permissionRevision: 1, values: { notifications: { inApp: true } }, defaults: {} },
-    issues: [], managedWorkspaces: [], changeSets: [],
+    issues: [], managedWorkspaces: [], changeSets: [], terminals: [],
   } as unknown as Snapshot;
 }
