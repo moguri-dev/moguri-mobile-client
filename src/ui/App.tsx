@@ -2,6 +2,7 @@ import { useMoguri } from "@moguri-dev/sdk/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PhoneClient } from "../gateway/client.ts";
 import { clearCredential, loadCredential, type DeviceCredential } from "../gateway/credential.ts";
+import { computerName, openComputers } from "../gateway/computer.ts";
 import { unpairDevice } from "../gateway/pairing.ts";
 import { sessionFromHash } from "../gateway/push.ts";
 import { Inbox } from "./Inbox.tsx";
@@ -11,7 +12,8 @@ import { PairScreen } from "./PairScreen.tsx";
 import { SessionList } from "./SessionList.tsx";
 import { SessionScreen } from "./SessionScreen.tsx";
 import { useResume } from "./hooks.ts";
-import { inboxEntries } from "./model.ts";
+import { inboxEntries, NO_FILTERS } from "./model.ts";
+import { Tabs } from "./Tabs.tsx";
 
 export function App() {
   const origin = location.origin;
@@ -34,7 +36,7 @@ function Connected({ origin, credential, onForget }: { origin: string; credentia
     window.addEventListener("hashchange", opened);
     return () => window.removeEventListener("hashchange", opened);
   }, []);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(false), [filters, setFilters] = useState(NO_FILTERS);
   useEffect(() => {
     client.onRevoked((message) => onForget(message));
     client.connect().catch((failure: unknown) => console.error("Initial gateway connection failed; the client keeps retrying.", failure));
@@ -48,11 +50,13 @@ function Connected({ origin, credential, onForget }: { origin: string; credentia
     </p>
   );
   if (!snapshot) return <main className="loading">{banner || <p>Loading…</p>}</main>;
-  if (session) return <>{banner}<SessionScreen client={client} snapshot={snapshot} session={session} onBack={() => setSessionId(null)} /></>;
+  if (session) return <>{banner}<SessionScreen key={session.id} client={client} snapshot={snapshot} session={session} onOpenSession={setSessionId}
+    onBack={() => setSessionId(session.kind === "side" ? session.parentSessionId ?? null : null)} /></>;
   if (creating) return <>{banner}<NewSession client={client} snapshot={snapshot} onBack={() => setCreating(false)} onCreated={(id) => { setCreating(false); setSessionId(id); }} /></>;
+  const { name: computer, switchable } = computerName();
   const unread = inboxEntries(snapshot).filter((entry) => !entry.attention.acknowledged).length;
   const unpair = async () => {
-    if (!confirm("Unpair this phone? You will need a new pairing code to reconnect.")) return;
+    if (!confirm(`Unpair this phone from ${computer}? You will need a new pairing code to reconnect.`)) return;
     client.disconnect();
     const confirmed = await unpairDevice(origin, credential);
     onForget(confirmed ? "This phone was unpaired." : "This phone forgot its credential, but Moguri did not confirm the revocation. Revoke it under Settings → Integrations → Phone on your computer.");
@@ -61,19 +65,21 @@ function Connected({ origin, credential, onForget }: { origin: string; credentia
     <>
       {banner}
       <main className="home">
-        <header className="bar">
-          <h1>Moguri</h1>
-          <div>
-            <button className="link" onClick={() => void unpair()}>Unpair</button>
-            <button className="primary" onClick={() => setCreating(true)}>New session</button>
-          </div>
-        </header>
-        <nav className="tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "inbox"} onClick={() => setTab("inbox")}>Inbox{unread ? ` (${unread})` : ""}</button>
-          <button role="tab" aria-selected={tab === "sessions"} onClick={() => setTab("sessions")}>Sessions</button>
-        </nav>
+        <div className="top">
+          <header className="bar">
+            <div className="heading">
+              <h1>Moguri</h1>
+              {switchable ? <button type="button" className="link computer" aria-label={`${computer}. Switch computer`} onClick={openComputers}>{computer} ▾</button> : <p className="status">{computer}</p>}
+            </div>
+            <div>
+              <button className="link" onClick={() => void unpair()}>Unpair</button>
+              <button className="primary" onClick={() => setCreating(true)}>New session</button>
+            </div>
+          </header>
+          <Tabs label="Home" selected={tab} onSelect={setTab} tabs={[{ id: "inbox", label: `Inbox${unread ? ` (${unread})` : ""}` }, { id: "sessions", label: "Sessions" }]} />
+        </div>
         <Notifications client={client} origin={origin} credential={credential} />
-        {tab === "inbox" ? <Inbox client={client} snapshot={snapshot} onOpen={setSessionId} /> : <SessionList snapshot={snapshot} onOpen={setSessionId} />}
+        {tab === "inbox" ? <Inbox client={client} snapshot={snapshot} onOpen={setSessionId} /> : <SessionList snapshot={snapshot} filters={filters} onFilters={setFilters} onOpen={setSessionId} />}
       </main>
     </>
   );

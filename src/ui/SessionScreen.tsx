@@ -1,45 +1,67 @@
 import { DraftEditor, sessionIndicator, sessionTitle, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { sendPrompt } from "../gateway/send.ts";
 import { AgentCommands } from "./AgentCommands.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { useAction } from "./hooks.ts";
 import { describeTool, isBusy, openQuestions, projectName } from "./model.ts";
+import { CodeChange, WorkItem } from "./panes/GithubPanes.tsx";
+import { SideChat } from "./panes/SideChat.tsx";
+import { Files, Insights, Plan } from "./panes/WorkspacePanes.tsx";
 import { Queue } from "./Queue.tsx";
 import { RichText } from "./RichText.tsx";
 import { SessionName } from "./SessionName.tsx";
+import { Tabs } from "./Tabs.tsx";
 import { Terminal } from "./Terminal.tsx";
 
-export function SessionScreen({ client, snapshot, session, onBack }: { client: PhoneClient; snapshot: Snapshot; session: Session; onBack: () => void }) {
+type View = "chat" | "terminal" | "commands" | "code" | "files" | "plan" | "work" | "side" | "insights";
+/** The desktop's session panes. Code and files need a repository, a work item needs one project, and a side chat cannot start another. */
+function sessionViews(session: Session): { id: View; label: string }[] {
+  const code = Boolean(session.projectId || session.repositories), views: [View, string, boolean][] = [
+    ["chat", "Chat", true], ["terminal", "Terminal", true], ["commands", "Agent commands", true], ["code", "Code change", code], ["files", "Files", code], ["plan", "Plan", true],
+    ["work", "Work item", Boolean(session.projectId)], ["side", "Side chat", session.kind === "agent"], ["insights", "Insights", true],
+  ];
+  return views.filter(([, , shown]) => shown).map(([id, label]) => ({ id, label }));
+}
+
+export function SessionScreen({ client, snapshot, session, onBack, onOpenSession }: {
+  client: PhoneClient; snapshot: Snapshot; session: Session; onBack: () => void; onOpenSession: (sessionId: string) => void;
+}) {
   const indicator = sessionIndicator(session, snapshot);
   const stop = useAction();
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [session.messages.length]);
   const questions = openQuestions(snapshot, session.id);
-  const [view, setView] = useState<"chat" | "terminal" | "commands">("chat");
+  const [view, setView] = useState<View>("chat"), views = sessionViews(session);
+  useEffect(() => { if (view === "chat") end.current?.scrollIntoView?.({ block: "end" }); }, [view, session.messages.length]);
+  useLayoutEffect(() => { if (view !== "chat") document.documentElement.scrollTop = 0; }, [view]);
+  const pane = { client, session, snapshot, onOpenSession };
   return (
     <main className="session">
-      <header className="bar">
-        <button className="link" onClick={onBack} aria-label="Back to list">‹ Back</button>
-        <div className="heading">
-          <h1><SessionName project={projectName(snapshot, session)} title={sessionTitle(session)} /></h1>
-          <p className="status">{indicator.label}</p>
-        </div>
-        {isBusy(session) && (
-          <button className="danger" disabled={stop.busy || session.status === "stopping"} onClick={() => void stop.run(() => client.command({ type: "session.stop", sessionId: session.id }))}>
-            {session.status === "stopping" ? "Stopping…" : "Stop"}
-          </button>
-        )}
-      </header>
-      {stop.error && <p className="error" role="alert">{stop.error}</p>}
-      <nav className="tabs" role="tablist" aria-label="Session views">
-        <button role="tab" aria-selected={view === "chat"} onClick={() => setView("chat")}>Chat</button>
-        <button role="tab" aria-selected={view === "terminal"} onClick={() => setView("terminal")}>Terminal</button>
-        <button role="tab" aria-selected={view === "commands"} onClick={() => setView("commands")}>Agent commands</button>
-      </nav>
+      <div className="top">
+        <header className="bar">
+          <button className="link" onClick={onBack} aria-label="Back to list">‹ Back</button>
+          <div className="heading">
+            <h1><SessionName project={projectName(snapshot, session)} title={sessionTitle(session)} /></h1>
+            <p className="status">{indicator.label}</p>
+          </div>
+          {isBusy(session) && (
+            <button className="danger" disabled={stop.busy || session.status === "stopping"} onClick={() => void stop.run(() => client.command({ type: "session.stop", sessionId: session.id }))}>
+              {session.status === "stopping" ? "Stopping…" : "Stop"}
+            </button>
+          )}
+        </header>
+        {stop.error && <p className="error" role="alert">{stop.error}</p>}
+        <Tabs label="Session views" tabs={views} selected={view} onSelect={setView} />
+      </div>
       {view === "terminal" && <Terminal client={client} snapshot={snapshot} session={session} />}
       {view === "commands" && <AgentCommands client={client} session={session} />}
+      {view === "code" && <CodeChange {...pane} />}
+      {view === "files" && <Files client={client} session={session} />}
+      {view === "plan" && <Plan client={client} session={session} />}
+      {view === "work" && <WorkItem {...pane} />}
+      {view === "side" && <SideChat {...pane} />}
+      {view === "insights" && <Insights session={session} snapshot={snapshot} />}
       {view === "chat" && <>
         <Conversation messages={session.messages} />
         <div ref={end} />

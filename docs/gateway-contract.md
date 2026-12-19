@@ -1,6 +1,6 @@
 # Phone gateway contract
 
-The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decision D86, protocol 127, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
+The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86 and D109, protocol 134, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
 
 ## Topology
 
@@ -37,11 +37,12 @@ The data routes mirror the local service's `/v1` routes, so the client reuses `M
 | `POST /phone/v1/command-receipt` | `CommandEnvelope` | `{ status: "committed", result }`, `{ status: "pending" }` or `{ status: "unknown" }` |
 | `POST /phone/v1/device/revoke` | none | `{ revoked: true }`; the device revokes itself |
 | `POST /phone/v1/terminal` | `{ action: "input", terminalId, data }` or `{ action: "resize", terminalId, cols, rows }` | `{ accepted: true }`. Needs the gateway's **terminals** switch. |
-| `POST /phone/v1/query` | `{ type: "terminal.read", terminalId, offset, limit }`, or `activity.list` / `activity.read` with `toolName: "run_command"` | The service's query reply. Every other read is `403 phone_scope`. Needs the **terminals** switch. |
+| `POST /phone/v1/query` | One allowlisted read, below | The service's query reply. Every other read is `403 phone_scope`. |
+| `POST /phone/v1/query-cancel` | `{ requestId }` of an earlier query's `X-Moguri-Query-Id` | `{ requested: true }` |
 | `GET /phone/v1/push/key` | none | `{ publicKey, subscribed }`: the gateway's VAPID key. Needs the **notifications** switch, like the two routes below. |
 | `POST /phone/v1/push/subscribe` | `{ subscription: { endpoint, keys: { p256dh, auth } } }` | `{ subscribed: true }` |
 | `POST /phone/v1/push/unsubscribe` | `{}` | `{ subscribed: false }` |
-| `WS /phone/v1/notifications` | first frame as on `/events` | `ready`, then `{ type: "notification", notification: { id, kind, sessionId, at } }`. Used by the Android app. |
+| `WS /phone/v1/notifications` | first frame as on `/events` | See [Notifications](#notifications-protocol-134). Used by the Android app. |
 | `WS /phone/v1/events` | first frame `{ type: "authenticate", protocolVersion, token, after, profileId }` | `ready`, `event`, `invalidate` frames as on the service socket |
 
 Errors use the service's shape: `{ "error": { "code": "...", "message": "..." } }`.
@@ -61,7 +62,7 @@ A revoked device or a disabled gateway gets its event sockets closed with code `
 
 ## Command scope
 
-Defined once in [`src/gateway/scope.ts`](../src/gateway/scope.ts) and enforced on both sides:
+Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScopeViolation`, `phoneQueryViolation`) and enforced on both sides; [`src/gateway/scope.ts`](../src/gateway/scope.ts) applies it before anything leaves the phone:
 
 | Command | Purpose |
 | --- | --- |
@@ -74,12 +75,33 @@ Defined once in [`src/gateway/scope.ts`](../src/gateway/scope.ts) and enforced o
 | `question.answer`, `question.answer_batch` | Answer structured questions |
 | `attention.acknowledge` | Mark Inbox items read (not an answer or approval) |
 | `terminal.open`, `terminal.close` | Open a terminal in the session's own folder (`root` and `scriptId` are refused) and close one. Only while the gateway's terminals switch is on. |
+| `workflow.start` | Only `address-review`, `fix-conflicts`, `fix-ci` and `pr-tour`; `consumeDraft` is refused |
+| `session.organize` | Only the work item (`workItemUrl`, `workItemId`) |
+| `session.pr.associate`, `session.from-work` | Link a reviewed pull request; start a session from a reviewed issue or pull request |
+| `session.side` | Start a side chat |
+| `github.execute` | One reviewed Git or GitHub change, with the digest and every confirmation of its preview. The SDK's `PHONE_GITHUB_ACTIONS` lists them; a force push is refused. |
+| `job.cancel` | Only the job of such a change, for example a CI watch |
 
-Everything else is refused, including settings, permissions, policy, credentials, provider login, autonomy or Env changes and session deletion.
+Everything else is refused, including settings, the settings file, permissions, policy, credentials, provider login, autonomy or Env changes and session deletion.
+
+## Reads
+
+| Query | Used by |
+| --- | --- |
+| `terminal.read`; `activity.list` and `activity.read` with `toolName: "run_command"` | Terminal and Agent commands. Need the **terminals** switch. |
+| `session.git`, `session.files`, `session.file`, `plan.read` | Code change, Files and Plan of one session |
+| `session.pr_status` | Follow-up actions of a linked pull request |
+| `github.project`, `github.source`, `github.browse`, `github.preview`, `github.read` | Pull requests, issues and reviewed changes in the session project's own repository. `scope` needs the session. |
+
+## Notifications (protocol 134)
+
+A push message and a `/notifications` frame carry the same object: `{ id, kind, sessionId, at, title?, body? }`. `kind` is `needs-input`, `finished`, `failed` or `stopped`; show a new notification with a known `id` in place of the old one. `title` (the session's name) and `body` (the start of the response) are present only while the computer's preview setting is on; otherwise show a fixed sentence.
+
+On the socket, `after` is the last `seq` handled, or 0 to start from now. The gateway then sends what was missed (at most 50, at most a day old), `{ type: "ready", seq }`, and from then on `{ type: "notification", seq, notification }` and `{ type: "dismiss", seq, ids }` when something was answered or read elsewhere.
 
 ## Terminals and notifications (protocol 132)
 
-Both are off by default and switched on per gateway on the computer. Terminal keystrokes go through `POST /phone/v1/terminal`, not through a command, and output is read by polling `terminal.read` from the last `nextOffset`; a reply whose `baseOffset` is past the offset asked for means older output was dropped. A push message and a `/notifications` frame carry the same metadata-only notification, so the client supplies the words.
+Both are off by default and switched on per gateway on the computer. Terminal keystrokes go through `POST /phone/v1/terminal`, not through a command, and output is read by polling `terminal.read` from the last `nextOffset`; a reply whose `baseOffset` is past the offset asked for means older output was dropped.
 
 ### Queueing through the draft
 

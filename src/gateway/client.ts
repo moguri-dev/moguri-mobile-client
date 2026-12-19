@@ -1,7 +1,7 @@
-import { ClientError, MoguriClient, PROTOCOL_VERSION, type ActivityContent, type ActivityEntry, type Command, type CommandResult, type Connection, type SessionActivity, type TerminalInput, type TerminalState } from "@moguri-dev/sdk";
+import { ClientError, MoguriClient, PHONE_ACTIVITY_TOOL, PROTOCOL_VERSION, type ActivityContent, type ActivityEntry, type Command, type CommandResult, type Connection, type SessionActivity, type TerminalInput, type TerminalState } from "@moguri-dev/sdk";
 import type { DeviceCredential } from "./credential.ts";
 import { GATEWAY_PREFIX } from "./pairing.ts";
-import { assertPhoneCommand } from "./scope.ts";
+import { assertPhoneCommand, assertPhoneQuery } from "./scope.ts";
 
 /** Gateway error codes that mean this device credential will never work again. */
 export const REVOKED_CODES = new Set(["device_revoked", "device_unknown", "device_profile", "device_identity"]);
@@ -13,8 +13,6 @@ const RECEIPT_WAIT_MS = 30_000;
 const RECEIPT_POLL_MS = 500;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** The agent's own shell commands are the only activity a phone may read. */
-const AGENT_COMMAND_TOOL = "run_command";
 export interface TerminalChunk { terminal: TerminalState; data: string; baseOffset: number; nextOffset: number }
 export interface PushSubscriptionKeys { endpoint: string; keys: { p256dh: string; auth: string } }
 
@@ -79,16 +77,15 @@ export class PhoneClient extends MoguriClient {
   async typeTerminal(input: TerminalInput): Promise<void> { await this.send("/v1/terminal", input); }
   /** Retained terminal output from a byte offset. `baseOffset` moves forward when older output was dropped. */
   readTerminal(terminalId: string, offset: number, signal?: AbortSignal): Promise<TerminalChunk> {
-    return this.send("/v1/query", { type: "terminal.read", terminalId, offset, limit: 65536 }, signal) as Promise<TerminalChunk>;
+    return this.query({ type: "terminal.read", terminalId, offset, limit: 65536 }, signal);
   }
   /** The commands the agent ran in this session, newest first. */
   async agentCommands(sessionId: string, signal?: AbortSignal): Promise<SessionActivity> {
-    const result = await this.send("/v1/query", { type: "activity.list", sessionId, toolName: AGENT_COMMAND_TOOL, limit: 40 }, signal) as { activity: SessionActivity };
-    return result.activity;
+    return (await this.query({ type: "activity.list", sessionId, toolName: PHONE_ACTIVITY_TOOL, limit: 40 }, signal)).activity;
   }
   /** The end of one agent command's retained output. */
   agentCommandOutput(sessionId: string, activityId: string, signal?: AbortSignal): Promise<{ entry: ActivityEntry; content: ActivityContent | null }> {
-    return this.send("/v1/query", { type: "activity.read", sessionId, activityId, part: "output", toolName: AGENT_COMMAND_TOOL, tail: true }, signal) as Promise<{ entry: ActivityEntry; content: ActivityContent | null }>;
+    return this.query({ type: "activity.read", sessionId, activityId, part: "output", toolName: PHONE_ACTIVITY_TOOL, tail: true }, signal);
   }
   pushKey(): Promise<{ publicKey: string; subscribed: boolean }> { return this.send("/v1/push/key") as Promise<{ publicKey: string; subscribed: boolean }>; }
   async pushSubscribe(subscription: PushSubscriptionKeys): Promise<void> { await this.send("/v1/push/subscribe", { subscription }); }
@@ -112,6 +109,7 @@ export class PhoneClient extends MoguriClient {
   }
   protected override async request(path: string, body?: unknown, signal?: AbortSignal, connection?: Connection, timeoutMs?: number): Promise<unknown> {
     if (path === "/v1/snapshot") return this.readSnapshot(connection);
+    if (path === "/v1/query") assertPhoneQuery(body as { type: string } & Record<string, unknown>);
     const result = path === "/v1/command-receipt" ? await this.settledReceipt(body, connection) : await this.send(path, body, signal, connection, timeoutMs);
     const id = isRecord(body) && typeof body.id === "string" ? body.id : null;
     if (id && path === "/v1/commands" && isRecord(result)) this.replies.get(id)?.(result);

@@ -9,9 +9,10 @@ export function session(id: string, title: string, change: Partial<Session> = {}
     id, projectId: "project-sample", workspaceId: null, title, titleSource: "user", revision: 1, status: "idle",
     draft: { revision: 0, text: "", attachments: [] }, queue: [], queueRevision: 0, messages: [], usage: [], processes: [],
     turnId: null, pendingApproval: null, pendingQuestionId: null, lastError: null, localFinishing: false,
-    createdAt: at(0), updatedAt: at(0), mode: "default", pendingMode: null, kind: "agent", pinned: false, unread: false,
+    createdAt: at(0), updatedAt: at(0), mode: "agent", pendingMode: null, kind: "agent", pinned: false, unread: false,
     groupId: null, archivedAt: null, prUrl: null, workItemId: null, browserUrl: null,
-    controls: { env: "Local", model: "fixture-model", autonomy: "Manual" },
+    parentSessionId: null, createdParentSessionId: null, repositories: null, taskPlan: null, prAssociations: [],
+    controls: { env: "Local", modelId: "fixture-model", autonomy: "Manual", budget: null },
     ...change,
   } as unknown as Session;
 }
@@ -31,11 +32,11 @@ export function fixtureSnapshot(): Snapshot {
       messages: [{ id: "m3", turnId: "turn-a", role: "user", text: "Run the tests.", timestamp: at(3) }],
     }),
     session("session-running", "Draft release notes", {
-      status: "running", turnId: "turn-r",
+      status: "running", turnId: "turn-r", taskPlan: { title: "Release notes", turnId: "turn-r", steps: [{ text: "Collect the changes", status: "done" }, { text: "Write the notes", status: "in_progress" }] } as unknown as NonNullable<Session["taskPlan"]>,
       queue: [{ id: "queued-1", text: "Also mention the new icon.", attachments: [], delivery: "queue" }],
       messages: [{ id: "m4", turnId: "turn-r", role: "user", text: "Draft notes for the sample release.", timestamp: at(4) }],
     }),
-    session("session-done", "Tidy the demo README", { status: "completed", completedAt: at(5),
+    session("session-done", "Tidy the demo README", { status: "completed", completedAt: at(5), prUrl: "https://github.com/sample-owner/sample-project/pull/12",
       messages: [
         { id: "m5a", turnId: "turn-d", role: "assistant", text: "Let me check the **README**.", timestamp: at(5), toolCalls: [{ id: "call-d1", name: "bash", arguments: { command: "wc -l README.md" } }] },
         { id: "call-d1", turnId: "turn-d", role: "tool", text: "42 README.md", timestamp: at(5), outcome: "completed", toolCalls: [{ id: "call-d1", name: "bash", arguments: { command: "wc -l README.md" } }] },
@@ -58,9 +59,9 @@ export function fixtureSnapshot(): Snapshot {
   ];
   return {
     protocolVersion: PROTOCOL_VERSION, seq: 10, profileId: FIXTURE_PROFILE,
-    projects: [{ id: "project-sample", name: "sample-project", path: "/fixtures/sample-project" }],
-    sessions, questions, attention, provider: {}, policy: {}, sessionTelemetry: {},
+    projects: [{ id: "project-sample", name: "sample-project", path: "/Users/sample/workspace/sample-project" }, { id: "project-garden", name: "garden-notes", path: "/Users/sample/workspace/garden-notes" }],
+    sessions, questions, attention, provider: {}, policy: { allowedEnvs: ["Local"] }, githubOperations: [], projectConfigurations: [], sessionTelemetry: {},
     settings: { revision: 1, permissionRevision: 1, values: { notifications: { inApp: true } }, defaults: {} },
-    issues: [], managedWorkspaces: [], changeSets: [], terminals: [],
+    issues: [{ id: "card-1", projectId: "project-sample", number: 3, title: "Rename the widget", body: "Keep the old export.", archived: false }], managedWorkspaces: [], changeSets: [], terminals: [],
   } as unknown as Snapshot;
 }

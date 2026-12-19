@@ -2,14 +2,20 @@ import { PROTOCOL_VERSION } from "@moguri-dev/sdk";
 import type { DeviceCredential } from "./credential.ts";
 import type { PhoneClient, PushSubscriptionKeys } from "./client.ts";
 
-/** The native Android shell: it keeps its own metadata-only connection to the gateway, because a WebView has no Web Push. */
-interface AndroidBridge { notificationsEnabled(): boolean; enableNotifications(origin: string, token: string, profileId: string, protocolVersion: number): void; disableNotifications(): void }
+/**
+ * The native Android shell: it keeps its own connection to the gateway for notifications, because a WebView has no Web Push. Shells that can
+ * hold several computers also name this one and open their list.
+ */
+interface AndroidBridge {
+  notificationsEnabled(): boolean; enableNotifications(origin: string, token: string, profileId: string, protocolVersion: number): void; disableNotifications(): void;
+  computerName?(): string; openComputers?(): void;
+}
 declare global { interface Window { MoguriAndroid?: AndroidBridge } }
 
 export type PushState = "on" | "off" | "denied" | "unsupported";
 export interface PushSupport { state: PushState; via: "android" | "web-push" | null }
 
-const android = (): AndroidBridge | null => typeof window !== "undefined" && window.MoguriAndroid ? window.MoguriAndroid : null;
+export const androidShell = (): AndroidBridge | null => typeof window !== "undefined" && window.MoguriAndroid ? window.MoguriAndroid : null;
 const webPush = (): boolean => typeof navigator !== "undefined" && "serviceWorker" in navigator && typeof window !== "undefined" && "PushManager" in window && "Notification" in window;
 
 /** A VAPID public key as the bytes `pushManager.subscribe` wants. */
@@ -28,7 +34,7 @@ export function subscriptionKeys(subscription: Pick<PushSubscription, "toJSON">)
 
 /** With `current`, an Android shell that has notifications on gets this page's credential and protocol again, so a desktop update never strands it. */
 export async function pushSupport(current?: { origin: string; credential: DeviceCredential }): Promise<PushSupport> {
-  const bridge = android();
+  const bridge = androidShell();
   if (bridge) {
     const on = bridge.notificationsEnabled();
     if (on && current) bridge.enableNotifications(current.origin, current.credential.token, current.credential.profileId, PROTOCOL_VERSION);
@@ -44,7 +50,7 @@ export async function pushSupport(current?: { origin: string; credential: Device
 export async function enablePush(client: PhoneClient, origin: string, credential: DeviceCredential): Promise<PushSupport> {
   // Asking the gateway first keeps the permission prompt away from a user whose computer has notifications off.
   const { publicKey } = await client.pushKey();
-  const bridge = android();
+  const bridge = androidShell();
   if (bridge) { bridge.enableNotifications(origin, credential.token, credential.profileId, PROTOCOL_VERSION); return { state: "on", via: "android" }; }
   if (!webPush()) throw new Error("This browser cannot receive notifications. On iPhone, add Moguri to your Home Screen first.");
   if (await Notification.requestPermission() !== "granted") return { state: "denied", via: "web-push" };
@@ -55,7 +61,7 @@ export async function enablePush(client: PhoneClient, origin: string, credential
 }
 
 export async function disablePush(client: PhoneClient): Promise<PushSupport> {
-  const bridge = android();
+  const bridge = androidShell();
   if (bridge) { bridge.disableNotifications(); return { state: "off", via: "android" }; }
   const registration = webPush() ? await navigator.serviceWorker.getRegistration() : undefined;
   const subscription = await registration?.pushManager.getSubscription();

@@ -21,16 +21,19 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-// Web Push from the phone gateway. The payload is metadata only ({ id, kind, sessionId, at }), so the text is fixed here.
-const NOTICES = { "needs-input": "A session needs your input.", finished: "A session finished.", failed: "A session failed." };
+// Web Push from the phone gateway, encrypted for this browser. The payload is { id, kind, sessionId, at }. It also has the session's name and
+// the start of the response when the computer's preview setting is on; without them the text is one of these fixed sentences.
+const NOTICES = { "needs-input": "A session needs your input.", finished: "A session finished.", failed: "A session failed.", stopped: "A session stopped." };
+const COMPUTER = /^[\d.]+$|^\[/.test(self.location.hostname) ? self.location.hostname : self.location.hostname.split(".")[0];
+const text = (value) => typeof value === "string" && value.trim() ? value : null;
 
 self.addEventListener("push", (event) => {
   let notice = null;
   try { notice = event.data ? event.data.json() : null; } catch (error) { console.error("A push message could not be read.", error); }
-  const body = notice && NOTICES[notice.kind];
-  if (!body) return;
-  event.waitUntil(self.registration.showNotification("Moguri", {
-    body, tag: String(notice.id), icon: "/icon-192.png", badge: "/icon-192.png",
+  const fixed = notice && Object.hasOwn(NOTICES, notice.kind) ? NOTICES[notice.kind] : null;
+  if (!fixed) return;
+  event.waitUntil(self.registration.showNotification(`${text(notice.title) ?? "Moguri"} (${COMPUTER})`, {
+    body: text(notice.body) ?? fixed, tag: String(notice.id), icon: "/icon-192.png", badge: "/icon-192.png",
     data: { sessionId: typeof notice.sessionId === "string" ? notice.sessionId : null },
   }));
 });

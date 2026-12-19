@@ -4,7 +4,7 @@ import type { DeviceCredential } from "../gateway/credential.ts";
 import { disablePush, enablePush, pushSupport, type PushSupport } from "../gateway/push.ts";
 import { useAction } from "./hooks.ts";
 
-/** Off until the user turns it on here and on the computer. A notification says only that a session needs input, finished or failed. */
+/** Off until the user turns it on here and on the computer. A notification names its session and quotes the reply only when the computer's preview setting allows it. */
 export function Notifications({ client, origin, credential }: { client: PhoneClient; origin: string; credential: DeviceCredential }) {
   const [support, setSupport] = useState<PushSupport | null>(null);
   const { busy, error, run } = useAction();

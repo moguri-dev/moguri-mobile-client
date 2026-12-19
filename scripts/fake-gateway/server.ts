@@ -4,9 +4,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { PROTOCOL_VERSION, type Command, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
-import { assertPhoneCommand, PhoneScopeError } from "../../src/gateway/scope.ts";
+import { PROTOCOL_VERSION, type Command, type PlatformQuery, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
+import { assertPhoneCommand, assertPhoneQuery, PhoneScopeError } from "../../src/gateway/scope.ts";
 import { FIXTURE_PROFILE, fixtureSnapshot, session as fixtureSession } from "./fixtures.ts";
+import { fakePanes, PaneError } from "./panes.ts";
 
 /**
  * A fake phone gateway that speaks the contract in docs/gateway-contract.md against generated fixtures.
@@ -32,6 +33,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   const sockets = new Map<WebSocket, Device>();
   // A terminal here is an echo: it shows a prompt, repeats what was typed and answers each line with a fixed, generated reply.
   const terminalOutput = new Map<string, string>();
+  let terminalInput = "";
   const subscriptions = new Map<string, unknown>();
   const settings = { terminals: options.terminals ?? true, notifications: options.notifications ?? true };
   const agentCommands = [
@@ -77,14 +79,20 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   };
   const note = (text: string) => ({ id: randomUUID(), turnId: "phone", role: "notice" as const, text, timestamp: new Date().toISOString() });
 
+  const panes = fakePanes(updateSession);
+  const startSession = (title: string, change: Partial<Session>) => {
+    const now = new Date().toISOString(), session = fixtureSession(randomUUID(), title, { createdAt: now, updatedAt: now, ...change });
+    snapshot = { ...snapshot, sessions: [...snapshot.sessions, session] };
+    return session;
+  };
+
   const apply = (device: Device, command: Command): unknown => {
     const actor = { kind: "user", via: "phone", deviceId: device.id };
     switch (command.type) {
       case "session.create": {
-        const projectId = command.projectId ?? null, now = new Date().toISOString();
+        const projectId = command.projectId ?? null;
         if (projectId && !snapshot.projects.some((project) => project.id === projectId)) throw new GatewayError(404, "project_not_found", "That project no longer exists.");
-        const session = fixtureSession(randomUUID(), "New session", { projectId, titleSource: "factory", createdAt: now, updatedAt: now });
-        snapshot = { ...snapshot, sessions: [...snapshot.sessions, session] };
+        const session = startSession("New session", { projectId, titleSource: "factory" });
         emit("session.created", session, { actor }); return { id: session.id };
       }
       case "draft.save": {
@@ -189,6 +197,36 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         snapshot = { ...snapshot, terminals: snapshot.terminals.map((terminal) => terminal.id === command.terminalId ? { ...terminal, status: "closed" as const } : terminal) };
         emit("terminal.changed", null, { actor }); return {};
       }
+      case "session.side": {
+        const session = startSession("Side chat", { kind: "side", parentSessionId: command.sessionId, createdParentSessionId: command.sessionId });
+        emit("session.created", session, { actor }); return { id: session.id };
+      }
+      case "session.from-work": {
+        const session = startSession(`Work on #${command.github?.number}`, { projectId: command.projectId });
+        emit("session.created", session, { actor }); return { id: session.id };
+      }
+      case "session.organize": {
+        const session = updateSession(command.sessionId, (session) => { expect(session.revision, command.expectedRevision); return command.changes as Partial<Session>; });
+        emit("session.organized", session, { actor }); return {};
+      }
+      case "session.pr.associate": {
+        const { number } = command.source;
+        panes.link(command.sessionId, number); emit("session.organized", null, { actor }); return {};
+      }
+      case "workflow.start": {
+        const session = updateSession(command.sessionId, (session) => ({ queueRevision: session.queueRevision + 1, queue: [...session.queue, { id: randomUUID(), text: command.prompt, attachments: [], delivery: "queue" as const, workflow: { kind: command.kind } }] as Session["queue"] }));
+        emit("message.sent", session, { actor }); return {};
+      }
+      case "github.execute": {
+        const id = panes.execute(command);
+        snapshot = { ...snapshot, githubOperations: panes.operations() };
+        emit("github.operation_recorded", null, { actor }); return { id };
+      }
+      case "job.cancel": {
+        panes.cancel(command.jobId);
+        snapshot = { ...snapshot, githubOperations: panes.operations() };
+        emit("github.operation_recorded", null, { actor }); return {};
+      }
       default: throw new GatewayError(403, "phone_scope", `A paired phone cannot send "${command.type}".`);
     }
   };
@@ -226,12 +264,16 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         throw new GatewayError(404, "not_found", "No such gateway route.");
       }
       if (request.method === "POST" && (url.pathname === "/phone/v1/terminal" || url.pathname === "/phone/v1/query")) {
-        if (!settings.terminals) throw new GatewayError(403, "phone_terminals_off", "Phone terminals are off. Turn them on in Settings → Integrations → Phone.");
         const body = await readJson(request) as Record<string, unknown> | null;
+        const terminalRead = url.pathname === "/phone/v1/terminal" || body?.type === "terminal.read" || body?.type === "activity.list" || body?.type === "activity.read";
+        if (url.pathname === "/phone/v1/query") assertPhoneQuery(body as { type: string } & Record<string, unknown>);
+        if (!terminalRead) return send(response, 200, panes.read(body as unknown as PlatformQuery));
+        if (!settings.terminals) throw new GatewayError(403, "phone_terminals_off", "Phone terminals are off. Turn them on in Settings → Integrations → Phone.");
         if (url.pathname === "/phone/v1/terminal") {
           const id = String(body?.terminalId), current = terminalOutput.get(id);
           if (current === undefined || !snapshot.terminals.some((terminal) => terminal.id === id && terminal.status === "running")) throw new GatewayError(404, "terminal_missing", "Terminal is outside this profile.");
           if (body?.action === "input" && typeof body.data === "string") {
+            terminalInput += body.data;
             const typed = body.data.replace(/\r/g, "\r\n");
             terminalOutput.set(id, current + typed + (body.data.endsWith("\r") ? `ran: ${body.data.trim()}\r\nfixture $ ` : ""));
           }
@@ -266,8 +308,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         if (!envelope?.id || !envelope.command || envelope.profileId !== device.profileId) throw new GatewayError(400, "invalid_command", "Malformed command envelope.");
         const prior = receipts.get(envelope.id);
         if (prior) return send(response, 200, prior);
-        try { assertPhoneCommand(envelope.command as unknown as { type: string } & Record<string, unknown>); }
-        catch (error) { if (error instanceof PhoneScopeError) throw new GatewayError(403, error.code, error.message); throw error; }
+        assertPhoneCommand(envelope.command as unknown as { type: string } & Record<string, unknown>);
         const result = { id: envelope.id, ...(apply(device, envelope.command) as object) };
         receipts.set(envelope.id, result);
         commands.push({ id: envelope.id, deviceId: device.id, command: envelope.command });
@@ -277,6 +318,8 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
       throw new GatewayError(404, "not_found", "No such gateway route.");
     } catch (error) {
       if (error instanceof GatewayError) return send(response, error.status, { error: { code: error.code, message: error.message } });
+      if (error instanceof PhoneScopeError) return send(response, 403, { error: { code: error.code, message: error.message } });
+      if (error instanceof PaneError) return send(response, error.status, { error: { code: error.code, message: error.message } });
       console.error("Fake gateway request failed.", error);
       return send(response, 500, { error: { code: "internal", message: "The fake gateway failed." } });
     }
@@ -329,6 +372,10 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     devices: () => [...devices.values()].map(({ token: _token, ...device }) => device),
     snapshot: () => snapshot,
     newPairingCode: (code: string, ttlMs = 10 * 60_000) => { pairing = { code, expiresAt: Date.now() + ttlMs }; },
+    /** Everything typed into terminals so far. */
+    terminalInput: () => terminalInput,
+    /** Every Git or GitHub change that was confirmed on the phone, in order. */
+    githubActions: () => panes.actions.map((action) => action.kind),
     revoke,
     liveSockets: () => sockets.size,
     pushSubscriptions: () => [...subscriptions.keys()],
