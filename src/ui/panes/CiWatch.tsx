@@ -26,7 +26,7 @@ export function CiWatch({ github, session, snapshot, selection, writable, onSett
         <p role="status">Watching {head.slice(0, 7)}: {watch.ci?.state ?? "starting"}.</p>
         <button type="button" disabled={action.busy || watch.cancelRequested} onClick={() => void action.run(() => github.cancel(watch))}>Stop watching</button>
       </> : <>
-        <p className="hint">{watch ? `Last watch of ${head.slice(0, 7)}: ${watch.ci?.state ?? watch.status}.` : "Your computer follows the checks of this commit for up to 30 minutes and notifies you."}</p>
+        <p className="hint">{watch ? `Last watch of ${head.slice(0, 7)}: ${watch.status === "completed" && watch.ci?.state || watch.status}.` : "Your computer follows the checks of this commit for up to 30 minutes and notifies you."}</p>
         {!review && <div className="actions"><button type="button" disabled={action.busy || !writable || session.status === "archived"} onClick={() => void prepare()}>Watch this commit</button>
           {watch && <button type="button" onClick={onSettled}>Refresh checks</button>}</div>}
       </>}

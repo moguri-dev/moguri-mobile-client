@@ -30,7 +30,7 @@ const text = (value) => typeof value === "string" && value.trim() ? value : null
 self.addEventListener("push", (event) => {
   let notice = null;
   try { notice = event.data ? event.data.json() : null; } catch (error) { console.error("A push message could not be read.", error); }
-  const fixed = notice && NOTICES[notice.kind];
+  const fixed = notice && Object.hasOwn(NOTICES, notice.kind) ? NOTICES[notice.kind] : null;
   if (!fixed) return;
   event.waitUntil(self.registration.showNotification(`${text(notice.title) ?? "Moguri"} (${COMPUTER})`, {
     body: text(notice.body) ?? fixed, tag: String(notice.id), icon: "/icon-192.png", badge: "/icon-192.png",

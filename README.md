@@ -9,14 +9,16 @@ Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your pho
 ## What it does
 
 - **Inbox first:** questions, approvals and errors that need you.
-- **Sessions** in the desktop's priority order, with the project name before each title.
-- **New session** in an existing project or as a free chat, with the defaults set on the computer.
+- **Sessions** in the desktop's priority order, with search, status and project filters, and sorting by prompt time.
+- **New session** in an existing project (searchable) or as a free chat, with the defaults set on the computer.
 - **Chat:** read the conversation with Markdown and links (tool calls fold into steps you can open), copy any prompt, reply or code block, send a prompt, steer or queue while work runs, send a queued prompt now, **Stop**.
 - **Queue:** copy, edit, move and delete queued prompts. The phone queues through the session's shared draft, so it replaces a prompt left unsent on the computer ([why](docs/gateway-contract.md#queueing-through-the-draft)).
 - **Answer** structured questions (single or batched) and **allow or deny** one tool call.
-- **Terminal:** open the session's own terminal, type commands and read what they print (plain output; full-screen programs need the computer). Off until you turn on **Phone terminals** on the computer.
+- **Terminal:** open the session's own terminal at the phone's width, see the command in it while you type, and read what it prints. The session's folder is shortened to its name; **Full paths** shows it whole. Plain output; full-screen programs need the computer. Off until you turn on **Phone terminals** on the computer.
 - **Agent commands:** the commands the agent ran in the session, with each one's output, read-only.
-- **Notifications** when a session needs input, finished or failed. Off by default: turn on **Phone notifications** on the computer, then **Turn on notifications** on the phone. A notification never carries a title, prompt, path or output. Browsers use Web Push (on iPhone, add Moguri to the Home Screen first); the Android app uses its own connection.
+- **Session panes:** Code change (local changes, pull requests with files, reviews, checks, commits, tour, merge and the other desktop buttons), Files, Plan, Work item, Side chat and Insights. Git and GitHub changes show the same review and confirmations as on the computer. The browser pane stays on the computer ([why](docs/threat-model.md#cannot)).
+- **Notifications** when a session needs input, finished, failed or stopped. Off by default: turn on **Phone notifications** on the computer, then **Turn on notifications** on the phone. They show the session's name and the start of the response only if **Include session title and message preview in OS banners** is on there too. Browsers use Web Push (on iPhone, add Moguri to the Home Screen first); the Android app uses its own connection.
+- **Several computers:** every computer has its own address, so its pairing and data stay apart. The header names the one you are looking at. In a browser, install the app once per computer; the Android app has a list.
 - Dark and light themes follow the phone. Works one-handed with 44 px touch targets.
 
 What a paired phone can and cannot do: [docs/threat-model.md](docs/threat-model.md).

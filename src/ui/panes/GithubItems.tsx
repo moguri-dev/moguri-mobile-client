@@ -98,7 +98,7 @@ export function Issue({ selection: { item } }: { selection: GithubSelection }) {
   return (
     <article aria-label={`Issue ${item.number}`}>
       <h2>{item.title} <span className="muted">#{item.number}</span></h2>
-      <p className="meta"><span className="badge" data-tone={state.tone}>{state.label}</span> {item.author}{item.labels?.map((label) => <span key={label.name} className="badge">{label.name}</span>)}</p>
+      <p className="meta"><span className="badge" data-tone={state.tone}>{state.label}</span> {item.author}{item.labels?.map((label) => <span key={label.name} className="badge label">{label.name}</span>)}</p>
       <RichText text={item.body || "No description."} />
       {item.url && <a className="button" href={item.url} target="_blank" rel="noopener noreferrer">Open on GitHub</a>}
     </article>
