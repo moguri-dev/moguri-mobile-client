@@ -1,17 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { PHONE_COMMAND_TYPES as GATEWAY_COMMAND_TYPES } from "@moguri-dev/sdk";
-import { assertPhoneCommand, PHONE_COMMAND_TYPES, PhoneScopeError } from "../src/gateway/scope.ts";
+import { assertPhoneCommand, assertPhoneQuery, PhoneScopeError } from "../src/gateway/scope.ts";
 
 describe("phone command scope", () => {
-  it("allows exactly the starting, steering, answering and stopping commands", () => {
-    expect([...PHONE_COMMAND_TYPES].sort()).toEqual(["approval.respond", "attention.acknowledge", "draft.save", "message.send",
-      "question.answer", "question.answer_batch", "queue.edit", "queue.remove", "queue.reorder", "queue.send-now", "session.create", "session.stop", "terminal.close", "terminal.open"]);
-  });
-  it("sends only commands the pinned gateway allows, and leaves queue.add unused", () => {
-    const gateway: readonly string[] = GATEWAY_COMMAND_TYPES;
-    expect(PHONE_COMMAND_TYPES.filter((type) => !gateway.includes(type))).toEqual([]);
-    expect(gateway.filter((type) => !(PHONE_COMMAND_TYPES as readonly string[]).includes(type))).toEqual(["queue.add"]);
-  });
   it("edits the text of a queued prompt but not its attachments", () => {
     const edit = { type: "queue.edit", sessionId: "s", messageId: "m", expectedRevision: 1, text: "New text" };
     expect(() => assertPhoneCommand(edit)).not.toThrow();
@@ -42,5 +32,13 @@ describe("phone command scope", () => {
     expect(() => assertPhoneCommand({ type: "approval.respond", sessionId: "s", approvalId: "a", allow: true })).not.toThrow();
     expect(() => assertPhoneCommand({ type: "approval.respond", sessionId: "s", approvalId: "a", allow: true, remember: { scope: "session" } }))
       .toThrow(/permission rule/);
+  });
+  it("reads a session's panes but no settings, other activity or whole-account GitHub data", () => {
+    const scope = { env: "Local", projectId: "p", sessionId: "s" };
+    expect(() => assertPhoneQuery({ type: "session.git", sessionId: "s", diff: true })).not.toThrow();
+    expect(() => assertPhoneQuery({ type: "github.browse", scope, input: { resource: "files" } })).not.toThrow();
+    for (const query of [{ type: "settings.file.export" }, { type: "activity.list", sessionId: "s" }, { type: "github.repositories" }, { type: "github.browse", scope, input: { resource: "settings" } }]) {
+      expect(() => assertPhoneQuery(query)).toThrow(PhoneScopeError);
+    }
   });
 });

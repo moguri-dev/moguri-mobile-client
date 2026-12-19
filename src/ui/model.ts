@@ -1,4 +1,4 @@
-import { compareSessionPriority, inboxAttention, sessionIndicator, sessionTitle, type Attention, type PublicMessage, type QueueItem, type Session, type Snapshot, type ToolCall, type UserQuestion } from "@moguri-dev/sdk";
+import { compareSessionPriority, compareSessionPrompts, inboxAttention, matchesSessionStatuses, sessionIndicator, sessionTitle, type Attention, type PublicMessage, type QueueItem, type Session, type SessionNavigationStatus, type SessionPromptOrder, type Snapshot, type ToolCall, type UserQuestion } from "@moguri-dev/sdk";
 
 export interface SessionRow { session: Session; project: string | null; title: string; indicator: ReturnType<typeof sessionIndicator>; needsYou: boolean }
 
@@ -9,11 +9,23 @@ export const needsYou = (session: Session): boolean =>
 export const projectName = (snapshot: Snapshot, { projectId }: Pick<Session, "projectId">): string | null =>
   snapshot.projects.find((project) => project.id === projectId)?.name ?? null;
 
-/** Unarchived sessions in the desktop's priority order: anything waiting on you first. */
-export function sessionRows(snapshot: Snapshot): SessionRow[] {
+/** What the session list shows. `project` is a project ID, "" for free chats or null for every session. */
+export interface SessionFilters { query: string; statuses: readonly SessionNavigationStatus[]; project: string | null; order: SessionPromptOrder }
+export const NO_FILTERS: SessionFilters = { query: "", statuses: [], project: null, order: "default" };
+
+/** Every typed word has to appear somewhere in the text. */
+export const matchesWords = (text: string, query: string): boolean => {
+  const searched = text.toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((word) => searched.includes(word));
+};
+
+/** Unarchived sessions that pass the filters, by default in the desktop's priority order: anything waiting on you first. */
+export function sessionRows(snapshot: Snapshot, filters: SessionFilters = NO_FILTERS): SessionRow[] {
+  const { query, statuses, project, order } = filters;
   return snapshot.sessions
-    .filter((session) => session.status !== "archived" && session.archivedAt === null)
-    .sort((a, b) => compareSessionPriority(a, b, snapshot))
+    .filter((session) => session.status !== "archived" && session.archivedAt === null && (project === null || (session.projectId ?? "") === project) &&
+      matchesSessionStatuses(session, snapshot, statuses) && matchesWords(`${sessionTitle(session)} ${projectName(snapshot, session) ?? ""}`, query))
+    .sort((a, b) => order === "default" ? compareSessionPriority(a, b, snapshot) : compareSessionPrompts(a, b, order))
     .map((session) => ({ session, project: projectName(snapshot, session), title: sessionTitle(session), indicator: sessionIndicator(session, snapshot), needsYou: needsYou(session) }));
 }
 

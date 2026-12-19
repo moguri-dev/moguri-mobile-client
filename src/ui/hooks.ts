@@ -39,3 +39,39 @@ export function useAction(): { busy: boolean; error: string | null; run: (action
   }, []);
   return { busy, error, run };
 }
+
+export interface PaneRead<T> { value: T | null; error: string | null; loading: boolean; reload: () => void }
+
+/** Reads once per `key` and again on `reload`, which keeps the last value on screen until the new one arrives. A null `read` waits. */
+export function useRead<T>(key: string, read: ((signal: AbortSignal) => Promise<T>) | null): PaneRead<T> {
+  const [state, setState] = useState<{ key: string; value: T | null; error: string | null; loading: boolean }>({ key, value: null, error: null, loading: read !== null });
+  const [round, setRound] = useState(0);
+  const latest = useRef(read);
+  useEffect(() => { latest.current = read; });
+  const ready = read !== null;
+  useEffect(() => {
+    const current = latest.current;
+    if (!current) return;
+    const stop = new AbortController();
+    setState((previous) => ({ key, value: previous.key === key ? previous.value : null, error: null, loading: true }));
+    current(stop.signal).then((value) => { if (!stop.signal.aborted) setState({ key, value, error: null, loading: false }); }, (failure: unknown) => {
+      if (stop.signal.aborted) return;
+      console.error("Reading a session pane failed.", failure);
+      setState((previous) => ({ ...previous, key, error: failure instanceof Error && failure.message ? failure.message : "Moguri could not read this.", loading: false }));
+    });
+    return () => stop.abort();
+  }, [key, round, ready]);
+  const reload = useCallback(() => setRound((value) => value + 1), []);
+  return state.key === key ? { value: state.value, error: state.error, loading: state.loading, reload } : { value: null, error: null, loading: ready, reload };
+}
+
+/** Calls back on an interval while `active` and the page is visible. */
+export function useWhile(active: boolean, intervalMs: number, callback: () => void): void {
+  const latest = useRef(callback);
+  useEffect(() => { latest.current = callback; });
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => { if (document.visibilityState !== "hidden") latest.current(); }, intervalMs);
+    return () => clearInterval(timer);
+  }, [active, intervalMs]);
+}
