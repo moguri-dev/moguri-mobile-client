@@ -17,10 +17,10 @@ Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your pho
 - **Terminal:** open the session's own terminal at the phone's width, see the command in it while you type, and read what it prints. The session's folder is shortened to its name; **Full paths** shows it whole. Plain output; full-screen programs need the computer. Off until you turn on **Phone terminals** on the computer.
 - **Agent commands:** the commands the agent ran in the session, with each one's output, read-only.
 - **Session panes:** Code change (local changes, pull requests with files, reviews, checks, commits, tour, merge and the other desktop buttons), Files, Plan, Work item, Side chat and Insights. Git and GitHub changes show the same review and confirmations as on the computer. The browser pane stays on the computer ([why](docs/threat-model.md#cannot)).
-- **Notifications** when a session needs input, finished, failed or stopped. Off by default: turn on **Phone notifications** on the computer, then **Turn on notifications** on the phone. They show the session's name and the start of the response only if **Include session title and message preview in OS banners** is on there too. Browsers use Web Push (on iPhone, add Moguri to the Home Screen first); the Android app uses its own connection.
+- **Notifications** when a session needs input, finished, failed or stopped. Off by default: turn on **Phone notifications** on the computer, then **Turn on notifications** on the phone. They show the session's name and the start of the response only if **Include session title and message preview in OS banners** is on there too. Browsers use Web Push (on iPhone, add Moguri to the Home Screen first); the Android app uses its own connection, and newer versions of it check every few minutes while the app is off screen (the switch says how often).
 - **Several computers:** every computer has its own address, so its pairing and data stay apart. The header names the one you are looking at. In a browser, install the app once per computer; the Android app has a list.
 - **Offline:** when the computer sleeps, leaves the tailnet or answers too slowly, the app keeps its screens and the last data it read (marked with its time), says why, and tries again on its own with growing pauses, at once when you return to it or the network comes back, and whenever you tap **Try again**. Nothing is stored on the phone for this: after a reload it starts empty until the computer answers.
-- **About** (next to the Inbox and Sessions tabs): versions of this app, its SDK and protocol, the Android app's version inside it, the computer's name, address and protocol, and **Copy details** for a bug report. When the two sides speak different protocol versions it says which one to update.
+- **About** (next to the Inbox and Sessions tabs): versions of this app, its SDK and protocol, the Android app's version and build inside it, the computer's name, address and protocol, and **Copy details** for a bug report. When the two sides speak different protocol versions it says which one to update.
 - Dark and light themes follow the phone. Works one-handed with 44 px touch targets.
 
 What a paired phone can and cannot do: [docs/threat-model.md](docs/threat-model.md).
@@ -77,6 +77,7 @@ The fake gateway (`scripts/fake-gateway/`) uses generated, fictional fixtures on
 - [Gateway contract](docs/gateway-contract.md): routes, auth, command scope, replay rules
 - [Phase 0 spike and decision](docs/phase-0-spike.md): Tailscale Serve first, relay later; what is still unmeasured
 - [Threat model](docs/threat-model.md)
+- [Android shell bridge](docs/android-shell.md): what the client reads from `window.MoguriAndroid` and the user agent
 
 ## Releasing
 

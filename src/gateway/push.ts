@@ -4,11 +4,14 @@ import type { PhoneClient, PushSubscriptionKeys } from "./client.ts";
 
 /**
  * The native Android shell: it keeps its own connection to the gateway for notifications, because a WebView has no Web Push. Shells that can
- * hold several computers also name this one and open their list.
+ * hold several computers also name this one and open their list. Newer shells describe themselves, take this page's protocol version for
+ * their own About screen and open that screen. Released shells lack the optional members, so each one is checked before it is called.
  */
-interface AndroidBridge {
+export interface AndroidBridge {
   notificationsEnabled(): boolean; enableNotifications(origin: string, token: string, profileId: string, protocolVersion: number): void; disableNotifications(): void;
   computerName?(): string; openComputers?(): void;
+  /** A JSON object, see `androidApp` in computer.ts. */
+  appInfo?(): string; reportProtocolVersion?(protocolVersion: number): void; openAbout?(): void;
 }
 declare global { interface Window { MoguriAndroid?: AndroidBridge } }
 

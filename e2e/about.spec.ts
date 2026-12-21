@@ -48,9 +48,35 @@ test("shows which versions are in play and copies them for a bug report", async 
 
 test.describe("in the Android shell", () => {
   test.use({ userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36 MoguriAndroid/1.4.2-fixture" });
+  const released = "notificationsEnabled: () => true, enableNotifications() {}, disableNotifications() {}";
   test("shows the Android app's version from its user agent", async ({ page }) => {
-    const { fact } = await openAbout(page);
+    await page.addInitScript(`window.MoguriAndroid = { ${released} }`);
+    const { versions, fact } = await openAbout(page);
     await expect(fact("Android app")).toHaveText("1.4.2-fixture");
+    await expect(versions.getByText("WebView", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "About the Android app" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Back to list" }).click();
+    await expect(page.getByRole("button", { name: "Notifications on" })).toBeVisible();
+    await expect(page.getByText(/Notifications arrive/)).toHaveCount(0);
+  });
+  test("uses what a newer shell says about itself, tells it the protocol once and opens its About", async ({ page }) => {
+    await page.addInitScript(`window.shellCalls = []; window.MoguriAndroid = { ${released},
+      appInfo: () => JSON.stringify({ versionName: "1.5.0-fixture", versionCode: 1005000, buildType: "debug", packageName: "dev.moguri.android.fixture", androidRelease: "17", sdkInt: 37, webView: null, backgroundCheckMinutes: 10 }),
+      reportProtocolVersion: (version) => window.shellCalls.push("protocol " + version), openAbout: () => window.shellCalls.push("about") }`);
+    const { fact } = await openAbout(page);
+    await expect(fact("Android app")).toHaveText("1.5.0-fixture (build 1005000, debug)");
+    await expect(fact("Android package")).toHaveText("dev.moguri.android.fixture");
+    await expect(fact("Android")).toHaveText("17 (API 37)");
+    await expect(fact("WebView")).toHaveText("unknown");
+    await expect(fact("Notification checks")).toHaveText("at once while the app is open, about every 10 minutes otherwise");
+    await shot(page, "about-android");
+    const android = page.getByRole("button", { name: "About the Android app" });
+    expect((await android.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await android.click();
+    expect(await page.evaluate(() => (window as unknown as { shellCalls: string[] }).shellCalls)).toEqual([`protocol ${PROTOCOL_VERSION}`, "about"]);
+    await page.getByRole("button", { name: "Back to list" }).click();
+    await expect(page.getByText("Notifications arrive at once while this app is open, and within about 10 minutes otherwise (later while the phone is idle).")).toBeVisible();
+    await shot(page, "android-notification-hint");
   });
 });
 

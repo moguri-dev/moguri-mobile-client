@@ -1,7 +1,8 @@
 import { PROTOCOL_VERSION, SDK_BUILD } from "@moguri-dev/sdk";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LinkState } from "../src/gateway/client.ts";
-import { androidAppVersion } from "../src/gateway/computer.ts";
+import { androidAbout, androidApp, reportProtocolVersion } from "../src/gateway/computer.ts";
+import type { AndroidBridge } from "../src/gateway/push.ts";
 import { aboutFacts, aboutText, protocolAdvice, type AboutInput } from "../src/ui/about.ts";
 
 const link: LinkState = { attempting: false, retrying: false, snapshotAt: null, computerProtocol: null };
@@ -26,7 +27,9 @@ describe("About", () => {
   });
   it("names the Android app only inside the shell", () => {
     expect(aboutFacts(input()).map(([name]) => name)).not.toContain("Android app");
-    expect(facts({ android: "1.4.2-fixture" })["Android app"]).toBe("1.4.2-fixture");
+    const rows = aboutFacts(input({ android: { version: "1.4.2-fixture", details: null } })).map(([name]) => name);
+    expect(facts({ android: { version: "1.4.2-fixture", details: null } })["Android app"]).toBe("1.4.2-fixture");
+    expect(rows.filter((name) => /Android|WebView|Notification/.test(name))).toEqual(["Android app"]);
   });
   it("tells connecting from offline, with the reason", () => {
     expect(facts({ status: "connecting" }).Connection).toBe("Connecting");
@@ -35,8 +38,8 @@ describe("About", () => {
     expect(facts({ status: "disconnected" }).Connection).toBe("Offline");
   });
   it("copies the same lines as text", () => {
-    const lines = aboutText(aboutFacts(input({ android: "1.4.2-fixture" }))).split("\n");
-    expect(lines).toHaveLength(aboutFacts(input({ android: "1.4.2-fixture" })).length);
+    const lines = aboutText(aboutFacts(input({ android: { version: "1.4.2-fixture", details: null } }))).split("\n");
+    expect(lines).toHaveLength(aboutFacts(input({ android: { version: "1.4.2-fixture", details: null } })).length);
     expect(lines).toContain("Android app: 1.4.2-fixture");
     expect(lines).toContain(`Protocol: ${PROTOCOL_VERSION}`);
   });
@@ -53,19 +56,72 @@ describe("protocol advice", () => {
   });
 });
 
-describe("the Android shell's version", () => {
-  afterEach(() => { delete window.MoguriAndroid; });
+describe("the Android shell", () => {
+  afterEach(() => { delete window.MoguriAndroid; vi.restoreAllMocks(); });
   const chrome = "Mozilla/5.0 (Linux; Android 16; Fixture Phone) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36";
-  it("comes from the user agent", () => {
-    expect(androidAppVersion(`${chrome} MoguriAndroid/1.4.2`)).toBe("1.4.2");
-    expect(androidAppVersion(`${chrome} MoguriAndroid/2.0.0-beta.1 Extra/3`)).toBe("2.0.0-beta.1");
+  const released: AndroidBridge = { notificationsEnabled: () => false, enableNotifications: () => {}, disableNotifications: () => {} };
+  const described = { versionName: "1.5.0", versionCode: 1_005_000, buildType: "release", packageName: "dev.moguri.android", androidRelease: "17", sdkInt: 37, webView: "com.example.webview 140.0.1.2", backgroundCheckMinutes: 10 };
+  const details = { versionCode: 1_005_000, buildType: "release", packageName: "dev.moguri.android", androidRelease: "17", sdkInt: 37, webView: "com.example.webview 140.0.1.2", backgroundCheckMinutes: 10 };
+
+  it("takes its version from the user agent when the shell does not describe itself", () => {
+    expect(androidApp(`${chrome} MoguriAndroid/1.4.2`)).toEqual({ version: "1.4.2", details: null });
+    expect(androidApp(`${chrome} MoguriAndroid/2.0.0-beta.1 Extra/3`)?.version).toBe("2.0.0-beta.1");
   });
   it("is absent in a plain browser, even one whose name only ends alike", () => {
-    expect(androidAppVersion(chrome)).toBeNull();
-    expect(androidAppVersion(`${chrome} NotMoguriAndroid/9.9.9`)).toBeNull();
+    expect(androidApp(chrome)).toBeNull();
+    expect(androidApp(`${chrome} NotMoguriAndroid/9.9.9`)).toBeNull();
   });
-  it("is unknown in a shell that does not say", () => {
-    window.MoguriAndroid = { notificationsEnabled: () => false, enableNotifications: () => {}, disableNotifications: () => {} };
-    expect(androidAppVersion(chrome)).toBe("unknown");
+  it("is unknown in a shell that says nothing", () => {
+    window.MoguriAndroid = released;
+    expect(androidApp(chrome)).toEqual({ version: "unknown", details: null });
+  });
+  it("prefers what the shell says about itself", () => {
+    window.MoguriAndroid = { ...released, appInfo: () => JSON.stringify(described) };
+    expect(androidApp(`${chrome} MoguriAndroid/1.4.2`)).toEqual({ version: "1.5.0", details });
+  });
+  it("keeps what it can read and marks the rest unknown", () => {
+    window.MoguriAndroid = { ...released, appInfo: () => JSON.stringify({ versionName: 15, versionCode: "many", webView: null, backgroundCheckMinutes: 0, sdkInt: 37 }) };
+    expect(androidApp(`${chrome} MoguriAndroid/1.4.2`)).toEqual({
+      version: "1.4.2", details: { versionCode: null, buildType: null, packageName: null, androidRelease: null, sdkInt: 37, webView: null, backgroundCheckMinutes: null },
+    });
+  });
+  it.each([["text that is not JSON", () => "not json"], ["JSON that is no object", () => "[1]"], ["a failure", () => { throw new Error("bridge gone"); }]])(
+    "falls back to the user agent and logs it when the shell answers with %s", (_, appInfo) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      window.MoguriAndroid = { ...released, appInfo };
+      expect(androidApp(`${chrome} MoguriAndroid/1.4.2`)).toEqual({ version: "1.4.2", details: null });
+      expect(logged).toHaveBeenCalledOnce();
+    });
+  it("lists what a describing shell says, in About and in the copied text", () => {
+    const rows = facts({ android: { version: "1.5.0", details } });
+    expect(rows).toMatchObject({
+      "Android app": "1.5.0 (build 1005000, release)", "Android package": "dev.moguri.android", Android: "17 (API 37)", WebView: "com.example.webview 140.0.1.2",
+      "Notification checks": "at once while the app is open, about every 10 minutes otherwise",
+    });
+    expect(facts({ android: { version: "1.5.0", details: { ...details, versionCode: null, buildType: null, sdkInt: null, webView: null, backgroundCheckMinutes: null } } })).toMatchObject({
+      "Android app": "1.5.0", Android: "17", WebView: "unknown", "Notification checks": "unknown",
+    });
+  });
+  it("tells the shell this page's protocol version only when it asks for it", () => {
+    window.MoguriAndroid = released;
+    expect(() => reportProtocolVersion()).not.toThrow();
+    const told = vi.fn();
+    window.MoguriAndroid = { ...released, reportProtocolVersion: told };
+    reportProtocolVersion();
+    expect(told.mock.calls).toEqual([[PROTOCOL_VERSION]]);
+  });
+  it("survives a shell that refuses the protocol version", () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    window.MoguriAndroid = { ...released, reportProtocolVersion: () => { throw new Error("out of range"); } };
+    expect(() => reportProtocolVersion()).not.toThrow();
+    expect(logged).toHaveBeenCalledOnce();
+  });
+  it("opens the shell's own About only where there is one", () => {
+    window.MoguriAndroid = released;
+    expect(androidAbout()).toBeNull();
+    const openAbout = vi.fn();
+    window.MoguriAndroid = { ...released, openAbout };
+    androidAbout()?.();
+    expect(openAbout).toHaveBeenCalledOnce();
   });
 });
