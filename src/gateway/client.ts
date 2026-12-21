@@ -1,20 +1,35 @@
-import { ClientError, MoguriClient, PHONE_ACTIVITY_TOOL, PROTOCOL_VERSION, type ActivityContent, type ActivityEntry, type Command, type CommandResult, type Connection, type SessionActivity, type TerminalInput, type TerminalState } from "@moguri-dev/sdk";
+import { ClientError, MoguriClient, PHONE_ACTIVITY_TOOL, PROTOCOL_VERSION, type ActivityContent, type ActivityEntry, type Command, type CommandResult, type Connection, type SessionActivity, type Snapshot, type TerminalInput, type TerminalState } from "@moguri-dev/sdk";
 import type { DeviceCredential } from "./credential.ts";
 import { GATEWAY_PREFIX } from "./pairing.ts";
 import { assertPhoneCommand, assertPhoneQuery } from "./scope.ts";
 
 /** Gateway error codes that mean this device credential will never work again. */
 export const REVOKED_CODES = new Set(["device_revoked", "device_unknown", "device_profile", "device_identity"]);
+/** Refusals that trying again cannot fix: the phone app or Moguri on the computer has to be updated first. */
+const UPDATE_CODES = new Set(["protocol_incompatible", "protocol_mismatch"]);
 
 const SNAPSHOT_TIMEOUT_MS = 45_000;
 const MIN_READ_GAP_MS = 250;
 const MAX_READ_GAP_MS = 10_000;
 const RECEIPT_WAIT_MS = 30_000;
 const RECEIPT_POLL_MS = 500;
+const RETRY_MIN_MS = 1000;
+const RETRY_MAX_MS = 30_000;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 export interface TerminalChunk { terminal: TerminalState; data: string; baseOffset: number; nextOffset: number }
 export interface PushSubscriptionKeys { endpoint: string; keys: { p256dh: string; auth: string } }
+/** What the phone knows about its link to the computer on top of the SDK's connection state. */
+export interface LinkState {
+  /** A connection attempt is under way and no event stream exists yet. */
+  attempting: boolean;
+  /** The client tries again on its own. False once only an update can help, and after disconnect(). */
+  retrying: boolean;
+  /** When the snapshot on screen arrived, or null before the first one. */
+  snapshotAt: number | null;
+  /** The protocol version of the last snapshot the computer sent, including one this app could not accept. */
+  computerProtocol: number | null;
+}
 
 export function gatewayConnection(origin: string, credential: DeviceCredential): Connection {
   const url = new URL(origin);
@@ -33,22 +48,74 @@ export class PhoneClient extends MoguriClient {
   private reading: AbortController | null = null;
   private paced: { promise: Promise<void>; start: () => void } | null = null;
   private readonly replies = new Map<string, (result: CommandResult) => void>();
+  private link: LinkState = { attempting: false, retrying: false, snapshotAt: null, computerProtocol: null };
+  private readonly linkListeners = new Set<() => void>();
+  private wanted = false;
+  private attempts = 0;
+  private retryDelay = RETRY_MIN_MS;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
   constructor(origin: string, credential: DeviceCredential) {
     super(gatewayConnection(origin, credential), undefined, credential.profileId);
-    // A refused event socket only says "close 1008"; one snapshot read per drop tells revocation apart from a sleeping host.
+    let shown: Snapshot | null = null;
     this.subscribe(() => {
-      const { status } = this.getState();
+      const { status, snapshot } = this.getState();
+      if (snapshot && snapshot !== shown) { shown = snapshot; this.setLink({ snapshotAt: Date.now(), computerProtocol: snapshot.protocolVersion }); }
+      // A refused event socket only says "close 1008"; one snapshot read per drop tells revocation apart from a sleeping host.
       if (status === "connected") this.probed = false;
       else if (status === "disconnected" && !this.probed) { this.probed = true; void this.refresh(); }
     });
   }
   onRevoked(listener: (message: string) => void): void { this.revokedListener = listener; }
-  /** Replaces the event stream and reads fresh state. Phones suspend background pages and can leave a dead socket that still looks open. */
+  subscribeLink = (listener: () => void): (() => void) => { this.linkListeners.add(listener); return () => { this.linkListeners.delete(listener); }; };
+  getLink = (): LinkState => this.link;
+  private setLink(change: Partial<LinkState>): void {
+    const next = { ...this.link, ...change };
+    if ((Object.keys(next) as (keyof LinkState)[]).every((key) => next[key] === this.link[key])) return;
+    this.link = next;
+    for (const listener of this.linkListeners) listener();
+  }
+  /**
+   * Connects now and keeps trying, waiting longer after each failure, until it works or disconnect() is called. connect() alone gives up
+   * when the first read is refused or times out, and then no event stream exists to reconnect. Call it again for a fresh attempt at once.
+   */
+  open(): void {
+    this.wanted = true;
+    this.retryDelay = RETRY_MIN_MS;
+    this.attempt();
+  }
+  private attempt(): void {
+    clearTimeout(this.retryTimer);
+    const attempt = ++this.attempts;
+    this.setLink({ attempting: true, retrying: true });
+    this.resume().then(() => { if (attempt === this.attempts) this.setLink({ attempting: false }); }, (failure: unknown) => {
+      const code = failure instanceof ClientError ? failure.code : "unreachable";
+      // Replaced by a newer attempt, or closed: revocation and disconnect() both end here.
+      if (!this.wanted || attempt !== this.attempts || code === "connection_cancelled") return;
+      if (UPDATE_CODES.has(code)) {
+        console.error(`Connecting to Moguri failed (${code}). An update is needed, so no further attempt is made until asked.`, failure);
+        this.setLink({ attempting: false, retrying: false });
+        return;
+      }
+      const delay = this.retryDelay;
+      this.retryDelay = Math.min(delay * 2, RETRY_MAX_MS);
+      console.error(`Connecting to Moguri failed (${code}); trying again in ${delay / 1000} s.`, failure);
+      this.setLink({ attempting: false });
+      this.retryTimer = setTimeout(() => this.attempt(), delay);
+    });
+  }
+  /** Replaces the event stream and reads fresh state, once. Phones suspend background pages and can leave a dead socket that still looks open. */
   resume(): Promise<void> {
-    this.disconnect();
+    this.halt();
     return this.connect();
   }
   override disconnect(): void {
+    this.wanted = false;
+    this.attempts++;
+    clearTimeout(this.retryTimer);
+    this.halt();
+    this.setLink({ attempting: false, retrying: false });
+  }
+  private halt(): void {
     super.disconnect();
     // A read stuck on a dead connection would otherwise hold up the next connect until it times out.
     this.reading?.abort();
@@ -122,9 +189,12 @@ export class PhoneClient extends MoguriClient {
     try {
       const snapshot = await this.send("/v1/snapshot", undefined, reading.signal, connection, SNAPSHOT_TIMEOUT_MS);
       this.missedReads = 0;
+      // Kept even when the SDK then refuses the snapshot for its version, so the app can say which side is behind.
+      if (isRecord(snapshot) && typeof snapshot.protocolVersion === "number") this.setLink({ computerProtocol: snapshot.protocolVersion });
       return snapshot;
     } catch (error) {
-      if (error instanceof ClientError) throw error;
+      // The SDK words a passed deadline for the desktop and promises a retry it does not make before the first snapshot; open() makes it.
+      if (error instanceof ClientError) throw error.code === "request_timeout" ? new ClientError(error.code, "Your computer took too long to answer.") : error;
       // One lost read while the event stream is live is not an outage: keep the last snapshot and read again.
       const { status, snapshot } = this.getState();
       if (!reading.signal.aborted && status === "connected" && snapshot && ++this.missedReads < 2) {
@@ -132,7 +202,7 @@ export class PhoneClient extends MoguriClient {
         void this.refresh();
         return snapshot;
       }
-      throw new Error(error instanceof Error && error.name === "TimeoutError" ? "Moguri took too long to answer." : "Moguri could not be reached.", { cause: error });
+      throw new Error("Moguri could not be reached.", { cause: error });
     } finally {
       const now = Date.now();
       this.nextRead = now + Math.min(Math.max(now - began, MIN_READ_GAP_MS), MAX_READ_GAP_MS);

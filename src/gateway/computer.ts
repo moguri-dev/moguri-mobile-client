@@ -12,3 +12,10 @@ export function computerName(): { name: string; switchable: boolean } {
 export const hostLabel = (hostname: string): string => /^[\d.]+$|^\[/.test(hostname) ? hostname : hostname.split(".")[0] ?? hostname;
 /** Opens the shell's own list of paired computers. */
 export const openComputers = (): void => androidShell()?.openComputers?.();
+/**
+ * The Android shell's version, which it adds to the user agent as `MoguriAndroid/<versionName>`. Null in a plain browser, and "unknown" in
+ * a shell that does not say.
+ */
+export function androidAppVersion(userAgent: string = navigator.userAgent): string | null {
+  return /(?:^|\s)MoguriAndroid\/([^\s;)]+)/.exec(userAgent)?.[1] ?? (androidShell() ? "unknown" : null);
+}

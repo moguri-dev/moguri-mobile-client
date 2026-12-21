@@ -48,8 +48,10 @@ label { display: grid; gap: 6px; margin-bottom: 12px; }
 .empty, .hint { color: var(--muted); font-size: .9rem; }
 .error { color: var(--danger); }
 .notice { border-left: 3px solid var(--attention); padding-left: 8px; }
-.banner { margin: 0; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); font-size: .9rem; }
-.banner.offline { color: var(--danger); }
+.banner { padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); font-size: .9rem; }
+.banner p { margin: 0; }
+.banner.offline p { color: var(--danger); }
+.banner .actions { margin: 8px 0 0; }
 .messages { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .message { padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); max-width: 92%; overflow-wrap: anywhere; }
 .message { min-width: 0; }
@@ -166,6 +168,11 @@ article .button { margin-top: 8px; }
 .facts { margin: 0; }
 .facts div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .facts dt { color: var(--muted); } .facts dd { margin: 0; }
+.options dl { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0 0 8px; color: var(--muted); font-size: .8rem; }
+.options div { display: flex; gap: 4px; min-width: 0; }
+.options dt::after { content: ":"; }
+.options dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.option small { display: block; color: var(--muted); }
 .sheet { width: 100%; max-width: 720px; max-height: 85dvh; margin: auto auto 0; padding: 0; border: 1px solid var(--border); border-radius: 16px 16px 0 0; background: var(--bg); color: var(--text); }
 .sheet::backdrop { background: rgb(0 0 0 / .55); }
 .sheet-body { display: grid; gap: 8px; padding: 12px 12px calc(16px + env(safe-area-inset-bottom)); }

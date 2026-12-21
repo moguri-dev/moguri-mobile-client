@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { PROTOCOL_VERSION, type Command, type PlatformQuery, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
+import { PROTOCOL_VERSION, resolveControls, type Command, type PlatformQuery, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
 import { assertPhoneCommand, assertPhoneQuery, PhoneScopeError } from "../../src/gateway/scope.ts";
 import { FIXTURE_PROFILE, fixtureSnapshot, session as fixtureSession } from "./fixtures.ts";
 import { fakePanes, PaneError } from "./panes.ts";
@@ -41,6 +41,11 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     { id: "activity-1", subject: "wc -l README.md", status: "completed", output: "12 README.md\n" },
   ];
   let snapshotReads = 0, droppedSnapshots = 0, droppedReplies = 0, pendingReceipts = 0, snapshotGate: Promise<void> = Promise.resolve();
+  let asleep: PromiseWithResolvers<void> | null = null, identityDenied = false, protocol = PROTOCOL_VERSION;
+  const current = (): Snapshot => ({ ...snapshot, protocolVersion: protocol });
+  const allowIdentity = () => {
+    if (identityDenied) throw new GatewayError(403, "identity_not_allowed", "This Tailscale user may not use Moguri's phone gateway. Add the login in Settings → Integrations → Phone.");
+  };
 
   const send = (response: ServerResponse, status: number, body: unknown) => {
     response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -92,7 +97,10 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
       case "session.create": {
         const projectId = command.projectId ?? null;
         if (projectId && !snapshot.projects.some((project) => project.id === projectId)) throw new GatewayError(404, "project_not_found", "That project no longer exists.");
-        const session = startSession("New session", { projectId, titleSource: "factory" });
+        const { settings } = snapshot, configuration = snapshot.projectConfigurations.find((entry) => entry.projectId === projectId);
+        const { controls, defaults } = resolveControls([{ source: "global", values: settings.values.startup.global }, { source: "profile", values: settings.values.startup.profile },
+          { source: "project", values: configuration?.values.defaults ?? {} }], { settingsRevision: settings.revision, projectRevision: configuration?.revision ?? null }, snapshot.lastModelSelection);
+        const session = startSession("New session", { projectId, titleSource: "factory", controls, defaults });
         emit("session.created", session, { actor }); return { id: session.id };
       }
       case "draft.save": {
@@ -234,22 +242,25 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? "/", "http://gateway.invalid");
     if (!url.pathname.startsWith("/phone/")) return serveStatic(url.pathname, response);
+    await asleep?.promise;
     try {
+      allowIdentity();
       if (request.method === "POST" && url.pathname === "/phone/v1/pair") {
-        const body = await readJson(request) as { code?: unknown; deviceName?: unknown } | null;
+        const body = await readJson(request) as { code?: unknown; deviceName?: unknown; protocolVersion?: unknown } | null;
+        if (body?.protocolVersion !== protocol) throw new GatewayError(409, "protocol_mismatch", `This phone app speaks protocol ${String(body?.protocolVersion)}; Moguri speaks ${protocol}. Update the older one.`);
         if (!pairing || Date.now() > pairing.expiresAt) throw new GatewayError(403, "pairing_expired", "This pairing code expired or was already used. Create a new one in Moguri.");
         if (body?.code !== pairing.code) throw new GatewayError(403, "pairing_code", "That pairing code is not valid.");
         pairing = null;
         const device: Device = { id: `device-${randomUUID().slice(0, 8)}`, name: String(body.deviceName ?? "Phone").slice(0, 64), token: randomBytes(32).toString("base64url"), profileId: FIXTURE_PROFILE, revoked: false };
         devices.set(device.id, device);
-        return send(response, 200, { deviceId: device.id, token: device.token, profileId: device.profileId, protocolVersion: PROTOCOL_VERSION });
+        return send(response, 200, { deviceId: device.id, token: device.token, profileId: device.profileId, protocolVersion: protocol });
       }
       const device = authenticate(bearer(request), header(request, "x-moguri-profile"));
       if (request.method === "GET" && url.pathname === "/phone/v1/snapshot") {
         snapshotReads++;
         if (droppedSnapshots > 0) { droppedSnapshots--; request.socket.destroy(); return; }
         await snapshotGate;
-        return send(response, 200, snapshot);
+        return send(response, 200, current());
       }
       if (request.method === "POST" && url.pathname === "/phone/v1/device/revoke") { revoke(device.id); return send(response, 200, { revoked: true }); }
       if (url.pathname.startsWith("/phone/v1/push/")) {
@@ -339,18 +350,24 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   };
 
   const server = createServer((request, response) => void handle(request, response));
-  const wss = new WebSocketServer({ server, path: "/phone/v1/events" });
+  const wss = new WebSocketServer({ noServer: true });
+  server.on("upgrade", (request, socket, head) => void (async () => {
+    if (new URL(request.url ?? "/", "http://gateway.invalid").pathname !== "/phone/v1/events") { socket.destroy(); return; }
+    await asleep?.promise;
+    wss.handleUpgrade(request, socket, head, (accepted) => wss.emit("connection", accepted, request));
+  })());
   wss.on("connection", (socket) => {
     const timeout = setTimeout(() => socket.close(1008, "authentication timeout"), 5000);
     socket.once("message", (raw) => {
       clearTimeout(timeout);
       try {
         const frame = JSON.parse(String(raw)) as { type?: string; token?: string; profileId?: string; protocolVersion?: number };
-        if (frame.type !== "authenticate" || frame.protocolVersion !== PROTOCOL_VERSION) throw new GatewayError(400, "protocol", "Protocol mismatch.");
+        if (frame.type !== "authenticate" || frame.protocolVersion !== protocol) throw new GatewayError(400, "protocol", "Protocol mismatch.");
+        allowIdentity();
         const device = authenticate(frame.token, frame.profileId);
         sockets.set(socket, device);
         socket.on("close", () => sockets.delete(socket));
-        socket.send(JSON.stringify({ type: "ready", snapshot }));
+        socket.send(JSON.stringify({ type: "ready", snapshot: current() }));
       } catch {
         socket.close(1008, "authentication failed");
       }
@@ -390,9 +407,25 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     claimQueued: (sessionId: string) => emit("queue.claimed", updateSession(sessionId, (session) => ({ queue: session.queue.slice(1), queueRevision: session.queueRevision + 1 })), {}),
     /** Streams unrelated events, like a running session does. */
     streamEvents: (count: number) => { for (let index = 0; index < count; index++) emit("tool.output", snapshot.sessions[0] ?? null, { text: "." }); },
+    /**
+     * Stops answering, like a computer that went to sleep: gateway requests and new event streams hang, and open streams are cut without a
+     * goodbye, until the returned function is called. The app itself is still served, as the phone's service worker would.
+     */
+    sleep: () => {
+      const gate = asleep ?? Promise.withResolvers<void>();
+      asleep = gate;
+      for (const socket of sockets.keys()) socket.terminate();
+      return () => { if (asleep === gate) asleep = null; gate.resolve(); };
+    },
+    /** Refuses every request, as the real gateway does for a Tailscale login that is not on its allowlist. */
+    denyIdentity: (denied: boolean) => { identityDenied = denied; if (denied) for (const socket of sockets.keys()) socket.close(1008, "identity not allowed"); },
+    /** Speaks another protocol version, like Moguri after an update that the phone app has not caught up with. */
+    speakProtocol: (version: number) => { protocol = version; for (const socket of sockets.keys()) socket.close(1008, "protocol mismatch"); },
     close: () => new Promise<void>((resolve, reject) => {
+      asleep?.resolve();
       for (const socket of sockets.keys()) socket.terminate();
       wss.close();
+      server.closeAllConnections();
       server.close((error) => error ? reject(error) : resolve());
     }),
   };

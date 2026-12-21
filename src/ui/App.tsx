@@ -1,10 +1,12 @@
 import { useMoguri } from "@moguri-dev/sdk/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { PhoneClient } from "../gateway/client.ts";
 import { clearCredential, loadCredential, type DeviceCredential } from "../gateway/credential.ts";
 import { computerName, openComputers } from "../gateway/computer.ts";
 import { unpairDevice } from "../gateway/pairing.ts";
 import { sessionFromHash } from "../gateway/push.ts";
+import { About } from "./About.tsx";
+import { ConnectionBanner } from "./ConnectionBanner.tsx";
 import { Inbox } from "./Inbox.tsx";
 import { NewSession } from "./NewSession.tsx";
 import { Notifications } from "./Notifications.tsx";
@@ -27,34 +29,32 @@ export function App() {
 function Connected({ origin, credential, onForget }: { origin: string; credential: DeviceCredential; onForget: (notice: string | null) => void }) {
   const client = useMemo(() => new PhoneClient(origin, credential), [origin, credential]);
   const { snapshot, status, error } = useMoguri(client);
-  const [tab, setTab] = useState<"inbox" | "sessions">("inbox");
+  const link = useSyncExternalStore(client.subscribeLink, client.getLink);
+  const [tab, setTab] = useState<"inbox" | "sessions">("inbox"), [screen, setScreen] = useState<"home" | "new" | "about">("home");
   const [sessionId, setSessionId] = useState<string | null>(() => sessionFromHash(location.hash));
   useEffect(() => {
     // A tapped notification opens the app, or focuses it, on `#session=<id>`.
-    const opened = () => { const id = sessionFromHash(location.hash); if (id) { setSessionId(id); history.replaceState(null, "", location.pathname + location.search); } };
+    const opened = () => { const id = sessionFromHash(location.hash); if (id) { setSessionId(id); setScreen("home"); history.replaceState(null, "", location.pathname + location.search); } };
     opened();
     window.addEventListener("hashchange", opened);
     return () => window.removeEventListener("hashchange", opened);
   }, []);
-  const [creating, setCreating] = useState(false), [filters, setFilters] = useState(NO_FILTERS);
+  const [filters, setFilters] = useState(NO_FILTERS);
   useEffect(() => {
     client.onRevoked((message) => onForget(message));
-    client.connect().catch((failure: unknown) => console.error("Initial gateway connection failed; the client keeps retrying.", failure));
+    client.open();
     return () => client.disconnect();
   }, [client, onForget]);
-  useResume(() => { client.resume().catch((failure: unknown) => console.error("Reconnecting after a pause failed; the client keeps retrying.", failure)); });
+  // Back on screen and not connected: try at once instead of waiting out the pause between attempts.
+  useResume((paused) => { if (paused || client.getState().status !== "connected") client.open(); });
   const session = sessionId ? snapshot?.sessions.find((candidate) => candidate.id === sessionId) ?? null : null;
-  const banner = status !== "connected" && (
-    <p className={status === "connecting" ? "banner" : "banner offline"} role="status">
-      {status === "connecting" ? "Connecting to Moguri…" : `Offline. ${error ?? ""} Your phone reaches Moguri only while your computer is awake, on your tailnet and has the phone gateway on.`}
-    </p>
-  );
-  if (!snapshot) return <main className="loading">{banner || <p>Loading…</p>}</main>;
-  if (session) return <>{banner}<SessionScreen key={session.id} client={client} snapshot={snapshot} session={session} onOpenSession={setSessionId}
+  const banner = <ConnectionBanner status={status} error={error} link={link} stale={snapshot !== null} onRetry={() => client.open()} />;
+  if (screen === "about") return <>{banner}<About status={status} error={error} link={link} onBack={() => setScreen("home")} /></>;
+  if (snapshot && session) return <>{banner}<SessionScreen key={session.id} client={client} snapshot={snapshot} session={session} onOpenSession={setSessionId}
     onBack={() => setSessionId(session.kind === "side" ? session.parentSessionId ?? null : null)} /></>;
-  if (creating) return <>{banner}<NewSession client={client} snapshot={snapshot} onBack={() => setCreating(false)} onCreated={(id) => { setCreating(false); setSessionId(id); }} /></>;
+  if (snapshot && screen === "new") return <>{banner}<NewSession client={client} snapshot={snapshot} onBack={() => setScreen("home")} onCreated={(id) => { setScreen("home"); setSessionId(id); }} /></>;
   const { name: computer, switchable } = computerName();
-  const unread = inboxEntries(snapshot).filter((entry) => !entry.attention.acknowledged).length;
+  const unread = snapshot ? inboxEntries(snapshot).filter((entry) => !entry.attention.acknowledged).length : 0;
   const unpair = async () => {
     if (!confirm(`Unpair this phone from ${computer}? You will need a new pairing code to reconnect.`)) return;
     client.disconnect();
@@ -72,14 +72,17 @@ function Connected({ origin, credential, onForget }: { origin: string; credentia
               {switchable ? <button type="button" className="link computer" aria-label={`${computer}. Switch computer`} onClick={openComputers}>{computer} ▾</button> : <p className="status">{computer}</p>}
             </div>
             <div>
+              <button className="link" onClick={() => setScreen("about")}>About</button>
               <button className="link" onClick={() => void unpair()}>Unpair</button>
-              <button className="primary" onClick={() => setCreating(true)}>New session</button>
+              <button className="primary" disabled={!snapshot} onClick={() => setScreen("new")}>New session</button>
             </div>
           </header>
           <Tabs label="Home" selected={tab} onSelect={setTab} tabs={[{ id: "inbox", label: `Inbox${unread ? ` (${unread})` : ""}` }, { id: "sessions", label: "Sessions" }]} />
         </div>
-        <Notifications client={client} origin={origin} credential={credential} />
-        {tab === "inbox" ? <Inbox client={client} snapshot={snapshot} onOpen={setSessionId} /> : <SessionList snapshot={snapshot} filters={filters} onFilters={setFilters} onOpen={setSessionId} />}
+        {snapshot ? <>
+          <Notifications client={client} origin={origin} credential={credential} />
+          {tab === "inbox" ? <Inbox client={client} snapshot={snapshot} onOpen={setSessionId} /> : <SessionList snapshot={snapshot} filters={filters} onFilters={setFilters} onOpen={setSessionId} />}
+        </> : <p className="empty">Your Inbox and sessions show here once your computer answers.</p>}
       </main>
     </>
   );

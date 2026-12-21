@@ -1,11 +1,12 @@
 import { DraftEditor, sessionIndicator, sessionTitle, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { sendPrompt } from "../gateway/send.ts";
 import { AgentCommands } from "./AgentCommands.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { useAction } from "./hooks.ts";
-import { describeTool, isBusy, openQuestions, projectName } from "./model.ts";
+import { describeTool, isBusy, openQuestions, projectName, sessionOptions } from "./model.ts";
+import { Options } from "./Options.tsx";
 import { CodeChange, WorkItem } from "./panes/GithubPanes.tsx";
 import { SideChat } from "./panes/SideChat.tsx";
 import { Files, Insights, Plan } from "./panes/WorkspacePanes.tsx";
@@ -68,10 +69,17 @@ export function SessionScreen({ client, snapshot, session, onBack, onOpenSession
         {session.pendingApproval && <ApprovalCard client={client} session={session} approval={session.pendingApproval} />}
         {questions.length > 0 && <Questions client={client} questions={questions} />}
         <Queue client={client} session={session} />
-        {session.readOnly || session.status === "archived" ? <p className="hint">This session is read-only.</p> : <Composer client={client} session={session} />}
+        {session.readOnly || session.status === "archived" ? <><RunsWith snapshot={snapshot} session={session} /><p className="hint">This session is read-only.</p></>
+          : <Composer client={client} session={session} options={<RunsWith snapshot={snapshot} session={session} />} />}
       </>}
     </main>
   );
+}
+
+/** The model, thinking effort and Env the session runs with. Changing them is only possible on the computer for now. */
+function RunsWith({ snapshot, session }: { snapshot: Snapshot; session: Session }) {
+  const { model, effort, env } = sessionOptions(snapshot, session.controls);
+  return <Options label="Session options" rows={[["Model", model], ["Effort", effort], ["Runs on", env]]} />;
 }
 
 function ApprovalCard({ client, session, approval }: { client: PhoneClient; session: Session; approval: NonNullable<Session["pendingApproval"]> }) {
@@ -143,7 +151,7 @@ function Questions({ client, questions }: { client: PhoneClient; questions: User
   );
 }
 
-function Composer({ client, session }: { client: PhoneClient; session: Session }) {
+function Composer({ client, session, options }: { client: PhoneClient; session: Session; options: ReactNode }) {
   // One editor per session; the SDK editor guards concurrent desktop edits and never resends an unconfirmed prompt.
   const editor = useMemo(() => new DraftEditor(client, session.id, session.draft), [client, session.id]);
   useEffect(() => () => {
@@ -159,6 +167,7 @@ function Composer({ client, session }: { client: PhoneClient; session: Session }
   const empty = !state.text.trim();
   return (
     <section className="composer" aria-label="Composer">
+      {options}
       <textarea value={state.text} onChange={(event) => editor.edit(event.target.value)} placeholder={busySession ? "Steer or queue a prompt" : "Message Moguri"} rows={3} aria-label="Prompt" />
       <div className="actions">
         {busySession ? (

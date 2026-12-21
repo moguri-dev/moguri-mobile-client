@@ -1,4 +1,4 @@
-import { compareSessionPriority, compareSessionPrompts, inboxAttention, matchesSessionStatuses, sessionIndicator, sessionTitle, type Attention, type PublicMessage, type QueueItem, type Session, type SessionNavigationStatus, type SessionPromptOrder, type Snapshot, type ToolCall, type UserQuestion } from "@moguri-dev/sdk";
+import { compareSessionPriority, compareSessionPrompts, envLabel, fallbackUnavailableDefaultModel, inboxAttention, isAgentHarnessModel, matchesSessionStatuses, resolveControls, sessionIndicator, sessionTitle, wordMatch, type Attention, type Controls, type PublicMessage, type QueueItem, type Session, type SessionNavigationStatus, type SessionPromptOrder, type Snapshot, type ThinkingEffort, type ToolCall, type UserQuestion } from "@moguri-dev/sdk";
 
 export interface SessionRow { session: Session; project: string | null; title: string; indicator: ReturnType<typeof sessionIndicator>; needsYou: boolean }
 
@@ -13,18 +13,12 @@ export const projectName = (snapshot: Snapshot, { projectId }: Pick<Session, "pr
 export interface SessionFilters { query: string; statuses: readonly SessionNavigationStatus[]; project: string | null; order: SessionPromptOrder }
 export const NO_FILTERS: SessionFilters = { query: "", statuses: [], project: null, order: "default" };
 
-/** Every typed word has to appear somewhere in the text. */
-export const matchesWords = (text: string, query: string): boolean => {
-  const searched = text.toLowerCase();
-  return query.toLowerCase().split(/\s+/).every((word) => searched.includes(word));
-};
-
-/** Unarchived sessions that pass the filters, by default in the desktop's priority order: anything waiting on you first. */
+/** Unarchived sessions that pass the filters, by default in the desktop's priority order: anything waiting on you first. Every typed word has to appear in the title or project, whatever its case or accents. */
 export function sessionRows(snapshot: Snapshot, filters: SessionFilters = NO_FILTERS): SessionRow[] {
   const { query, statuses, project, order } = filters;
   return snapshot.sessions
     .filter((session) => session.status !== "archived" && session.archivedAt === null && (project === null || (session.projectId ?? "") === project) &&
-      matchesSessionStatuses(session, snapshot, statuses) && matchesWords(`${sessionTitle(session)} ${projectName(snapshot, session) ?? ""}`, query))
+      matchesSessionStatuses(session, snapshot, statuses) && wordMatch(query, `${sessionTitle(session)} ${projectName(snapshot, session) ?? ""}`))
     .sort((a, b) => order === "default" ? compareSessionPriority(a, b, snapshot) : compareSessionPrompts(a, b, order))
     .map((session) => ({ session, project: projectName(snapshot, session), title: sessionTitle(session), indicator: sessionIndicator(session, snapshot), needsYou: needsYou(session) }));
 }
@@ -43,6 +37,32 @@ export function inboxEntries(snapshot: Snapshot): InboxEntry[] {
 export function openQuestions(snapshot: Snapshot, sessionId: string): UserQuestion[] {
   return snapshot.questions.filter((question) => question.sessionId === sessionId && question.status === "open")
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+}
+
+/** What a session runs with, in the desktop's words. A phone reads these; it cannot change them yet. */
+export interface SessionOptions { model: string; effort: string; env: string }
+
+const effortLabel = (effort: ThinkingEffort): string => effort === "xhigh" ? "Extra high" : effort[0]!.toUpperCase() + effort.slice(1);
+
+export function sessionOptions(snapshot: Pick<Snapshot, "provider">, controls: Controls): SessionOptions {
+  const model = snapshot.provider.models.find((entry) => entry.id === controls.modelId) ?? null, chosen = controls.modelOptions?.thinkingEffort;
+  // Kupo picks the effort for each of its roles, and a model without thinking levels leaves it to its provider whatever was saved.
+  const effort = !controls.modelId ? "Not selected" : model?.synthetic ? "Chosen by Kupo" : model && !model.thinkingLevels?.length ? "Provider controlled" : chosen ? effortLabel(chosen) : "Model default";
+  return { model: model?.name ?? controls.modelId ?? "Not selected", effort, env: envLabel(controls.env) };
+}
+
+/** What a new session gets from the defaults set on the computer, resolved from the same layers as the service does when it creates one. */
+export function startupOptions(snapshot: Snapshot, projectId: string | null): SessionOptions {
+  const { settings } = snapshot, configuration = snapshot.projectConfigurations.find((entry) => entry.projectId === projectId) ?? null;
+  const resolved = resolveControls([
+    { source: "global", values: settings.values.startup.global }, { source: "profile", values: settings.values.startup.profile },
+    { source: "project", values: configuration?.values.defaults ?? {} },
+  ], { settingsRevision: settings.revision, projectRevision: configuration?.revision ?? null }, snapshot.lastModelSelection);
+  // A saved default the computer no longer offers falls back to the model of the latest chat. Before the catalogue arrives, nothing is known to be gone.
+  const offered = new Set(snapshot.provider.models.map((model) => model.id));
+  const { controls } = snapshot.provider.catalogue ? fallbackUnavailableDefaultModel(resolved, (modelId) => isAgentHarnessModel({ id: modelId }) || offered.has(modelId),
+    snapshot.sessions.filter((session) => session.kind === "agent")) : resolved;
+  return sessionOptions(snapshot, controls);
 }
 
 export const isBusy = (session: Session): boolean => session.turnId !== null && (session.status === "running" || session.status === "stopping");

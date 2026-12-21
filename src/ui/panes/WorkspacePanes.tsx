@@ -5,6 +5,7 @@ import { CopyButton } from "../CopyButton.tsx";
 import { useRead, useWhile } from "../hooks.ts";
 import { RichText } from "../RichText.tsx";
 import { DiffFile } from "./Diff.tsx";
+import { sessionOptions } from "../model.ts";
 import { splitDiff } from "./diff.ts";
 import { PaneStatus } from "./PaneStatus.tsx";
 
@@ -86,7 +87,7 @@ export function Insights({ session, snapshot }: { session: Session; snapshot: Sn
   const known = session.usage.filter((usage) => usage.totalTokens !== null), tokens = known.reduce((sum, usage) => sum + (usage.totalTokens ?? 0), 0);
   const folder = sessionLocalFolder(session, snapshot), seconds = session.usage.reduce((sum, usage) => sum + (usage.requestMs ?? 0), 0) / 1000;
   const rows: [string, string][] = [
-    ["Runs on", envLabel(session.controls.env)], ["Model", session.controls.modelId ?? "Not selected"], ["Autonomy", autonomyLabel(session.controls.autonomy)],
+    ["Runs on", envLabel(session.controls.env)], ["Model", session.controls.modelId ?? "Not selected"], ["Effort", sessionOptions(snapshot, session.controls).effort], ["Autonomy", autonomyLabel(session.controls.autonomy)],
     ["Budget", session.controls.budget?.kind === "limited" ? "Session limit" : "No session limit"], ["Project", session.repositories?.map((entry) => entry.name).join(", ") ?? snapshot.projects.find((entry) => entry.id === session.projectId)?.name ?? "None"],
     ["Folder", folder.path ?? "Not on this computer"], ["Profile", snapshot.profile?.name ?? snapshot.profileId], ["Model calls", String(session.usage.length)],
     ["Tokens", !session.usage.length ? "None yet" : !known.length ? "Unknown" : `${tokens.toLocaleString()}${known.length < session.usage.length ? " and some unknown" : ""}`],
