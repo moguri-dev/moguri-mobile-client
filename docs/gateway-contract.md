@@ -60,6 +60,8 @@ Errors use the service's shape: `{ "error": { "code": "...", "message": "..." } 
 
 A revoked device or a disabled gateway gets its event sockets closed with code `1008` at once. After any socket drop, the client reads one snapshot to tell revocation apart from a sleeping host.
 
+Only the two dead-credential rows end a pairing. After every other failed connection attempt the client keeps the credential and tries again, see [Slow links](#slow-links); after `protocol_mismatch` (or a snapshot whose `protocolVersion` is not the client's) it stops trying on its own, because only an update helps.
+
 ## Command scope
 
 Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScopeViolation`, `phoneQueryViolation`) and enforced on both sides; [`src/gateway/scope.ts`](../src/gateway/scope.ts) applies it before anything leaves the phone:
@@ -93,6 +95,18 @@ Everything else is refused, including settings, the settings file, permissions, 
 | `session.pr_status` | Follow-up actions of a linked pull request |
 | `github.project`, `github.source`, `github.browse`, `github.preview`, `github.read` | Pull requests, issues and reviewed changes in the session project's own repository. `scope` needs the session. |
 
+## What the client reads from the snapshot
+
+Besides sessions, questions and attention, the client reads these fields. All of them come with the service's own snapshot; the gateway adds nothing for the phone.
+
+| Field | Used for |
+| --- | --- |
+| `protocolVersion` | **About**, and the advice on which side to update when it differs from the client's |
+| `sessions[].controls` (`modelId`, `modelOptions.thinkingEffort`, `env`) and `provider.models` | The model, effort and Env shown in a session's composer and under Insights |
+| `settings.values.startup.global` and `.profile`, `projectConfigurations[].values.defaults`, `lastModelSelection`, `provider.catalogue` | The defaults shown on **New session**, resolved with the SDK's `resolveControls` and `fallbackUnavailableDefaultModel` in the same order as the service resolves them for `session.create` |
+
+No route and no snapshot field says which Moguri version (service, desktop app or SDK build) the computer runs. **About** shows that as unknown.
+
 ## Notifications (protocol 134)
 
 A push message and a `/notifications` frame carry the same object: `{ id, kind, sessionId, at, title?, body? }`. `kind` is `needs-input`, `finished`, `failed` or `stopped`; show a new notification with a known `id` in place of the old one. `title` (the session's name) and `body` (the start of the response) are present only while the computer's preview setting is on; otherwise show a fixed sentence.
@@ -117,6 +131,7 @@ From protocol 131 (`@moguri-dev/sdk` 0.32.12) the gateway allows every command a
 Events carry no state, so each one calls for a full snapshot, which can be large. [`PhoneClient`](../src/gateway/client.ts) keeps that from blocking you:
 
 - While connected, it waits between snapshot reads for as long as the last one took (250 ms to 10 s). An action you take, other than typing, reads at once.
-- A snapshot read may take 45 seconds. One failed read while the event stream is live keeps the last snapshot and reads again; a second one in a row shows the app as offline.
+- A snapshot read may take 45 seconds. One failed read while the event stream is live keeps the last snapshot and reads again; a second one in a row shows the app as offline. Offline keeps the last snapshot on screen, in memory only, with the time it was read.
 - Sending or queuing a prompt finishes with the gateway's reply, not with the next snapshot. Slash commands still wait for the snapshot.
-- After 15 seconds in the background, or when the network returns, it opens a new event stream.
+- After 15 seconds in the background, or when the network returns, it opens a new event stream. Coming back to the app sooner does the same when it is not connected.
+- `MoguriClient.connect()` opens the event stream, which reconnects by itself, only after a first snapshot. When that first read times out or is refused (the computer sleeps, the login is not allowed yet), nothing in the SDK tries again. `PhoneClient.open()` therefore repeats the whole attempt after 1 second, doubling up to 30 seconds, until it connects, the credential turns out dead, the protocol versions differ or the user unpairs. **Try again** starts a fresh attempt at once and replaces one that hangs.

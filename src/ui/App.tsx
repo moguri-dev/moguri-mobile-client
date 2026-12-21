@@ -72,12 +72,14 @@ function Connected({ origin, credential, onForget }: { origin: string; credentia
               {switchable ? <button type="button" className="link computer" aria-label={`${computer}. Switch computer`} onClick={openComputers}>{computer} ▾</button> : <p className="status">{computer}</p>}
             </div>
             <div>
-              <button className="link" onClick={() => setScreen("about")}>About</button>
               <button className="link" onClick={() => void unpair()}>Unpair</button>
               <button className="primary" disabled={!snapshot} onClick={() => setScreen("new")}>New session</button>
             </div>
           </header>
-          <Tabs label="Home" selected={tab} onSelect={setTab} tabs={[{ id: "inbox", label: `Inbox${unread ? ` (${unread})` : ""}` }, { id: "sessions", label: "Sessions" }]} />
+          <div className="tabs-row">
+            <Tabs label="Home" selected={tab} onSelect={setTab} tabs={[{ id: "inbox", label: `Inbox${unread ? ` (${unread})` : ""}` }, { id: "sessions", label: "Sessions" }]} />
+            <button className="link" onClick={() => setScreen("about")}>About</button>
+          </div>
         </div>
         {snapshot ? <>
           <Notifications client={client} origin={origin} credential={credential} />

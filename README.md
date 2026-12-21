@@ -9,9 +9,9 @@ Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your pho
 ## What it does
 
 - **Inbox first:** questions, approvals and errors that need you.
-- **Sessions** in the desktop's priority order, with search, status and project filters, and sorting by prompt time.
-- **New session** in an existing project (searchable) or as a free chat, with the defaults set on the computer.
-- **Chat:** read the conversation with Markdown and links (tool calls fold into steps you can open), copy any prompt, reply or code block, send a prompt, steer or queue while work runs, send a queued prompt now, **Stop**.
+- **Sessions** in the desktop's priority order, with search that ignores case and accents, status and project filters, and sorting by prompt time.
+- **New session** in an existing project (searchable) or as a free chat, with the defaults set on the computer. It shows the model and effort those defaults give, and any project that has its own.
+- **Chat:** read the conversation with Markdown and links (tool calls fold into steps you can open), copy any prompt, reply or code block, send a prompt, steer or queue while work runs, send a queued prompt now, **Stop**. The composer shows the session's model, effort and where it runs (read-only for now, moguri-dev/moguri-mobile-client#16).
 - **Queue:** copy, edit, move and delete queued prompts. The phone queues through the session's shared draft, so it replaces a prompt left unsent on the computer ([why](docs/gateway-contract.md#queueing-through-the-draft)).
 - **Answer** structured questions (single or batched) and **allow or deny** one tool call.
 - **Terminal:** open the session's own terminal at the phone's width, see the command in it while you type, and read what it prints. The session's folder is shortened to its name; **Full paths** shows it whole. Plain output; full-screen programs need the computer. Off until you turn on **Phone terminals** on the computer.
@@ -19,6 +19,8 @@ Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your pho
 - **Session panes:** Code change (local changes, pull requests with files, reviews, checks, commits, tour, merge and the other desktop buttons), Files, Plan, Work item, Side chat and Insights. Git and GitHub changes show the same review and confirmations as on the computer. The browser pane stays on the computer ([why](docs/threat-model.md#cannot)).
 - **Notifications** when a session needs input, finished, failed or stopped. Off by default: turn on **Phone notifications** on the computer, then **Turn on notifications** on the phone. They show the session's name and the start of the response only if **Include session title and message preview in OS banners** is on there too. Browsers use Web Push (on iPhone, add Moguri to the Home Screen first); the Android app uses its own connection.
 - **Several computers:** every computer has its own address, so its pairing and data stay apart. The header names the one you are looking at. In a browser, install the app once per computer; the Android app has a list.
+- **Offline:** when the computer sleeps, leaves the tailnet or answers too slowly, the app keeps its screens and the last data it read (marked with its time), says why, and tries again on its own with growing pauses, at once when you return to it or the network comes back, and whenever you tap **Try again**. Nothing is stored on the phone for this: after a reload it starts empty until the computer answers.
+- **About** (next to the Inbox and Sessions tabs): versions of this app, its SDK and protocol, the Android app's version inside it, the computer's name, address and protocol, and **Copy details** for a bug report. When the two sides speak different protocol versions it says which one to update.
 - Dark and light themes follow the phone. Works one-handed with 44 px touch targets.
 
 What a paired phone can and cannot do: [docs/threat-model.md](docs/threat-model.md).
@@ -68,7 +70,7 @@ npm run dev           # terminal 2, proxies /phone to the fake gateway (override
 | `npm run icons` | Re-render the PWA PNG icons from `public/icon.svg` |
 | `npm audit --audit-level=moderate` | Dependency audit |
 
-The fake gateway (`scripts/fake-gateway/`) uses generated, fictional fixtures only. It implements [docs/gateway-contract.md](docs/gateway-contract.md).
+The fake gateway (`scripts/fake-gateway/`) uses generated, fictional fixtures only. It implements [docs/gateway-contract.md](docs/gateway-contract.md). To see the app against a computer that stops answering, send the running fake gateway `SIGUSR2` (`kill -USR2 <pid>`, it prints its pid): requests and event streams hang until you send it again.
 
 ## Docs
 

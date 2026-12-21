@@ -17,7 +17,7 @@ export function session(id: string, title: string, change: Partial<Session> = {}
   } as unknown as Session;
 }
 
-const models: ModelInfo[] = [
+const models = (): ModelInfo[] => [
   { id: "fixture-model", name: "Fixture Model", contextWindow: 200_000, imageInput: false, thinkingLevels: ["low", "medium", "high"] },
   { id: "fixture-small", name: "Fixture Small", contextWindow: 32_000, imageInput: false },
 ];
@@ -67,7 +67,7 @@ export function fixtureSnapshot(): Snapshot {
   return {
     protocolVersion: PROTOCOL_VERSION, seq: 10, profileId: FIXTURE_PROFILE,
     projects: [{ id: "project-sample", name: "sample-project", path: "/Users/sample/workspace/sample-project" }, { id: "project-garden", name: "garden-notes", path: "/Users/sample/workspace/garden-notes" }],
-    sessions, questions, attention, provider: { status: "connected", models, login: null, diagnostic: null }, policy: { allowedEnvs: ["Local"] }, githubOperations: [], sessionTelemetry: {},
+    sessions, questions, attention, provider: { status: "connected", models: models(), login: null, diagnostic: null }, policy: { allowedEnvs: ["Local"] }, githubOperations: [], sessionTelemetry: {},
     // The garden project has its own default model; everything else starts with the computer's.
     projectConfigurations: [{ ...garden, revision: 1, values: { ...garden.values, defaults: { modelId: "fixture-small" } } }], lastModelSelection: null,
     settings: { revision: 1, permissionRevision: 1, values: { notifications: { inApp: true }, startup: { global: { modelId: "fixture-model", modelOptions: { thinkingEffort: "medium" } }, profile: {} } }, defaults: {} },
