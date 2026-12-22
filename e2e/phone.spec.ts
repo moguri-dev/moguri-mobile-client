@@ -243,6 +243,20 @@ test("returns to pairing when Moguri revokes the phone mid-stream", async ({ pag
   expect(await page.evaluate(() => localStorage.getItem("moguri.phone.credential.v1"))).toBeNull();
 });
 
+for (const [code, status] of [["device_unknown", 401], ["device_identity", 403]] as const) {
+  test(`keeps the pairing when the phone is refused with ${code}, and connects again without a code`, async ({ page }) => {
+    await pair(page);
+    await page.route("**/phone/v1/snapshot", (route) => route.fulfill({ status, json: { error: { code, message: "Refused by the fixture." } } }));
+    await page.reload();
+    await expect(page.getByRole("status")).toContainText("Refused by the fixture.");
+    expect(await page.evaluate(() => localStorage.getItem("moguri.phone.credential.v1"))).not.toBeNull();
+
+    await page.unroute("**/phone/v1/snapshot");
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByRole("tab", { name: /Inbox/ })).toBeVisible();
+  });
+}
+
 test("unpairs from the phone", async ({ page }) => {
   await pair(page);
   page.once("dialog", (dialog) => void dialog.accept());
