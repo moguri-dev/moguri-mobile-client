@@ -64,7 +64,8 @@ test("refuses what cannot be sent on the phone, before anything leaves it", asyn
   await expect(box.getByRole("list", { name: "Attachments" }).getByRole("listitem")).toHaveCount(16);
   await expect(refused.getByRole("listitem")).toHaveText(["A message holds at most 16 attachments and 12 MiB. Remove one first."]);
   expect(types().filter((type) => type === "attachment.upload.add")).toHaveLength(16);
-  expect(session("session-done").draft.attachments).toHaveLength(16);
+  // The list shows each one as soon as it is staged; the draft that holds them is saved right after.
+  await expect.poll(() => session("session-done").draft.attachments.length).toBe(16);
 });
 
 test("says what the computer refused, with the file's name", async ({ page }) => {
@@ -91,9 +92,8 @@ test("makes a large photo smaller on the phone and says so", async ({ page }) =>
   await box.getByLabel("Attach photos").setInputFiles({ name: "camera.jpeg", mimeType: "image/jpeg", buffer: original });
   await expect(box.getByText("camera.jpeg was made smaller before sending (2400 × 1800 to 1632 × 1224 pixels), because Moguri keeps pictures up to 8 MiB.")).toBeVisible();
   await expect(box.getByRole("list", { name: "Attachments" }).getByRole("listitem")).toHaveText([/^camera\.jpg/]);
-  const [attachment] = session("session-done").draft.attachments;
-  expect(attachment).toMatchObject({ kind: "image", path: "camera.jpg" });
-  expect(attachment!.bytes).toBeLessThan(original.length);
+  await expect.poll(() => session("session-done").draft.attachments).toMatchObject([{ kind: "image", path: "camera.jpg" }]);
+  expect(session("session-done").draft.attachments[0]!.bytes).toBeLessThan(original.length);
   // A photo that already fits is sent as picked.
   await box.getByLabel("Attach photos").setInputFiles(photo("small.png"));
   await expect(box.getByRole("list", { name: "Attachments" }).getByRole("listitem")).toHaveCount(2);

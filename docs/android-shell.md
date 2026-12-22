@@ -36,7 +36,8 @@ A JSON object as text:
   "androidRelease": "17",
   "sdkInt": 37,
   "webView": "com.example.webview 140.0.1.2",
-  "backgroundCheckMinutes": 10
+  "backgroundCheckMinutes": 10,
+  "fileChooser": true
 }
 ```
 
@@ -44,6 +45,21 @@ A JSON object as text:
 - `backgroundCheckMinutes` is how often the shell looks for notifications while the app is off screen. A shell that sends it holds no permanent connection and shows no permanent notification, so the client says under the switch that notifications arrive at once while the app is open and within about that many minutes otherwise, later while the phone is idle. A shell that does not send it gets no such sentence.
 - A field that is missing or has another type shows as `unknown` in **About**. Text that is not a JSON object is logged, and **About** falls back to the user agent.
 
+### `fileChooser`
+
+`appInfo()` may add `"fileChooser": true`. It says that the shell opens the phone's file picker when the page activates an `<input type="file">`, which the composer's **Photo** and **File** buttons are. A WebView does nothing for such an input unless the shell's `WebChromeClient` implements `onShowFileChooser`, and the page gets no event when nothing happens, so it cannot find this out by itself.
+
+Released shells set only a `WebViewClient` on the main WebView and have no `onShowFileChooser`. In them **Photo** and **File** open nothing. The client therefore shows a sentence under those buttons in every shell that does not send `fileChooser: true`, saying to update the app or to open the address in a browser, and **About** has a **File picker** line. Long pasted text still becomes an attachment in every shell, because it needs no picker.
+
+What the shell has to add:
+
+1. Set a `WebChromeClient` on the main WebView that overrides `onShowFileChooser(webView, filePathCallback, fileChooserParams)`.
+2. Launch the system picker from it with an `ActivityResultLauncher` registered through `registerForActivityResult` (for example `ActivityResultContracts.StartActivityForResult` with `fileChooserParams.createIntent()`, which carries the input's `accept` types and `multiple`), and return `true`.
+3. Call `filePathCallback.onReceiveValue(...)` exactly once per request: with the picked URIs (`WebChromeClient.FileChooserParams.parseResult(resultCode, data)`, or the clip data for several files), or with `null` when the user cancels. A request that is never answered blocks every later one, so answer a pending callback with `null` before starting a new one.
+4. Report `"fileChooser": true` from `appInfo()`.
+
+The system picker needs no storage or camera permission. Offering the camera directly is optional: it needs a capture intent of the shell's own with a `FileProvider` URI, and the `CAMERA` permission only if the manifest declares it.
+
 ## Testing
 
-Unit tests and Playwright specs set a mocked `window.MoguriAndroid` and user agent (`tests/about.test.ts`, `tests/notifications.test.tsx`, `e2e/about.spec.ts`, `e2e/offline.spec.ts`, `e2e/phone.spec.ts`). Nothing here runs against a real APK.
+Unit tests and Playwright specs set a mocked `window.MoguriAndroid` and user agent (`tests/about.test.ts`, `tests/notifications.test.tsx`, `e2e/about.spec.ts`, `e2e/attachments.spec.ts`, `e2e/offline.spec.ts`, `e2e/phone.spec.ts`). Nothing here runs against a real APK.

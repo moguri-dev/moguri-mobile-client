@@ -1,6 +1,6 @@
 # Phone gateway contract
 
-The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86 and D109, protocol 136, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
+The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86, D109 and D113, protocol 137, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
 
 ## Topology
 
@@ -33,7 +33,7 @@ The data routes mirror the local service's `/v1` routes, so the client reuses `M
 | --- | --- | --- |
 | `POST /phone/v1/pair` | `{ code: "ABCD-2345", deviceName, protocolVersion }` | `{ deviceId, token, profileId, protocolVersion }`. Codes are one-time and short-lived. |
 | `GET /phone/v1/snapshot` | none | `Snapshot` (same shape as the service) |
-| `POST /phone/v1/commands` | `CommandEnvelope` | `CommandResult`, or `403 phone_scope` for any command outside the scope below |
+| `POST /phone/v1/commands` | `CommandEnvelope`, up to 1 MiB. Only `attachment.image.add` and `attachment.upload.add` may be larger, up to 12 MiB + 64 KiB (`PHONE_UPLOAD_BODY_BYTES`); anything over is `413 body_limit`. | `CommandResult`, or `403 phone_scope` for any command outside the scope below |
 | `POST /phone/v1/command-receipt` | `CommandEnvelope` | `{ status: "committed", result }`, `{ status: "pending" }` or `{ status: "unknown" }` |
 | `POST /phone/v1/device/revoke` | none | `{ revoked: true }`; the device revokes itself |
 | `POST /phone/v1/terminal` | `{ action: "input", terminalId, data }` or `{ action: "resize", terminalId, cols, rows }` | `{ accepted: true }`. Needs the gateway's **terminals** switch. |
@@ -57,6 +57,9 @@ Errors use the service's shape: `{ "error": { "code": "...", "message": "..." } 
 | `phone_terminals_off`, `phone_notifications_off` | 403 | The switch is off on the computer. Show the message; it says where to turn it on. |
 | `phone_scope` | 403 | Command outside the phone scope. Never retried. |
 | `revision_conflict`, `question_closed`, `approval_resolved` | 409 | Another client acted first; nothing was applied. |
+| `turn_active`, `model_unavailable`, `model_env`, `model_thinking`, `model_context`, `env_denied`, `env_unavailable`, `budget_policy`, `budget_limit` | 400, 403 or 409 | A session option was refused; see [Session options](#session-options-protocol-137). Nothing was applied. |
+| `moguri_reference_env`, `moguri_reference_missing` | 409 | Ask Moguri cannot start; see [Ask Moguri](#ask-moguri). No session was created. |
+| `attachment_image`, `attachment_image_limit`, `attachment_upload`, `file_limit`, `attachment_limit`, `attachment_text`, `attachment_denied`, `document_pending`, `document_capture`, `body_limit` | 400, 403, 409 or 413 | An attachment was refused; see [Attachments](#attachments-protocol-137). |
 
 A revoked device or a disabled gateway gets its event sockets closed with code `1008` at once. After any socket drop, the client reads one snapshot to tell revocation apart from a sleeping host.
 
@@ -68,10 +71,12 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 
 | Command | Purpose |
 | --- | --- |
-| `session.create` | Start a session in an existing project (`projectId`) or a free chat (`projectId: null`). Every other field is refused, so the session gets the defaults set on the computer. |
+| `session.create` | Start a session in an existing project (`projectId`) or a free chat (`projectId: null`). `overrides` may choose the options below; `reference: "moguri"` starts [Ask Moguri](#ask-moguri) and needs `projectId: null`. Every other field is refused. |
+| `session.configure` | Change the options of a session: the whole `controls` at the session's `expectedRevision`. See [Session options](#session-options-protocol-137). |
 | `draft.save`, `message.send` | Send, steer, queue or interrupt with a prompt (via the SDK `DraftEditor`) |
 | `queue.send-now` | Send a queued prompt now |
-| `queue.edit`, `queue.reorder`, `queue.remove` | Edit the text of a queued prompt (`attachments` is refused), change the order or delete one |
+| `queue.edit`, `queue.reorder`, `queue.remove` | Edit a queued prompt's text and the attachments the service captured for it, change the order or delete one |
+| `attachment.image.add`, `attachment.upload.add`, `attachment.paste.add`, `attachment.document.cancel` | Attach content to the draft or to a queued prompt, and stop a document that is still being read. See [Attachments](#attachments-protocol-137). |
 | `session.stop` | Stop running work |
 | `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. |
 | `question.answer`, `question.answer_batch` | Answer structured questions |
@@ -84,7 +89,7 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 | `github.execute` | One reviewed Git or GitHub change, with the digest and every confirmation of its preview. The SDK's `PHONE_GITHUB_ACTIONS` lists them; a force push is refused. |
 | `job.cancel` | Only the job of such a change, for example a CI watch |
 
-Everything else is refused, including settings, the settings file, permissions, policy, credentials, provider login, autonomy or Env changes and session deletion.
+Everything else is refused, including settings, the settings file, permissions, policy, credentials, provider login, a change of autonomy, automatic approvals or verbosity, every attachment that names a path, folder, session or GitHub address on the computer, and session deletion.
 
 ## Reads
 
@@ -94,18 +99,85 @@ Everything else is refused, including settings, the settings file, permissions, 
 | `session.git`, `session.files`, `session.file`, `plan.read` | Code change, Files and Plan of one session |
 | `session.pr_status` | Follow-up actions of a linked pull request |
 | `github.project`, `github.source`, `github.browse`, `github.preview`, `github.read` | Pull requests, issues and reviewed changes in the session project's own repository. `scope` needs the session. |
+| `routing.options`, `routing.modes` | What Kupo can use in one session: its context windows, and which routings are ready. Only asked while the options of a session that selected Kupo are open. |
+| `attachment.staged` | The attachments one capture produced (`captureId` is the `id` an add command returned), before they are kept in the draft or the queued prompt |
 
 ## What the client reads from the snapshot
 
-Besides sessions, questions and attention, the client reads these fields. All of them come with the service's own snapshot; the gateway adds nothing for the phone.
+Besides sessions, questions and attention, the client reads these fields. All but `hostVersions` come with the service's own snapshot.
 
 | Field | Used for |
 | --- | --- |
 | `protocolVersion` | **About**, and the advice on which side to update when it differs from the client's |
-| `sessions[].controls` (`modelId`, `modelOptions.thinkingEffort`, `env`) and `provider.models` | The model, effort and Env shown in a session's composer and under Insights |
+| `sessions[].controls`, `sessions[].revision` and `provider.models` (`thinkingLevels`, `contextWindow`, `supportedContextWindows`, `environments`, `synthetic`) | The options shown in a session's composer and under Insights, and the choices its pickers offer |
+| `policy.allowedEnvs` and `capabilities` | The Envs offered under **Runs on**; one that is not ready is listed with its reason and cannot be chosen |
+| `settings.values.kupo.workflow` | Whether Kupo's routing can be chosen at all (only while it is `auto`) |
+| `sessions[].draft.attachments`, `sessions[].queue[].attachments`, `sessions[].messages[].attachments` | The attachments of the composer, of a queued prompt and of a sent prompt |
+| `sessions[].homeRoot` | Recognizing an Ask Moguri chat, with the SDK's `isAskMoguriSession` |
+| `hostVersions` (`{ sdk, app }`, added by the gateway from protocol 137) | **About**: which Moguri the computer runs. `app` is `null` when the service runs outside the desktop app. |
 | `settings.values.startup.global` and `.profile`, `projectConfigurations[].values.defaults`, `lastModelSelection`, `provider.catalogue` | The defaults shown on **New session**, resolved with the SDK's `resolveControls` and `fallbackUnavailableDefaultModel` in the same order as the service resolves them for `session.create` |
 
-No route and no snapshot field says which Moguri version (service, desktop app or SDK build) the computer runs. **About** shows that as unknown.
+A gateway older than protocol 137 sends no `hostVersions`; **About** then says the computer's Moguri is too old to report it.
+
+## Session options (protocol 137)
+
+A phone may choose six things, for a new session (`overrides` of `session.create`) and for an existing one (`session.configure`). The SDK names them in `PHONE_CONTROL_KEYS`:
+
+| Key | Choices come from |
+| --- | --- |
+| `modelId` | `provider.models`, narrowed to the session's Env with the SDK's `modelsForEnv` |
+| `modelOptions.thinkingEffort`, `preferredThinkingEffort` | The selected model's `thinkingLevels`. Kupo chooses the effort itself and an agent harness uses its own, so neither has a picker. |
+| `modelOptions.contextWindow` | The SDK's `modelContextWindows` for the selected model, or `routing.options` for Kupo |
+| `kupoMode` | `routing.modes`, only the routings it reports as available. A new session has no ID to ask with, so Kupo starts with Balanced and its routing is chosen in the session. |
+| `env` | `policy.allowedEnvs` that `capabilities` report as ready |
+| `budget` | No limit, or a token limit, a USD limit or both, with `basis: "estimate"` |
+
+`autonomy`, `automaticApprovals` and `verbosity` are locked (`PHONE_LOCKED_CONTROL_KEYS`). The client shows no control for them, never puts them in `overrides`, and sends them back unchanged in `session.configure`, which carries the whole `controls` object. It never sends `rememberModelSelection`, so a choice made on the phone does not become the default for new chats on the computer. [`src/ui/controls.ts`](../src/ui/controls.ts) builds every change from the controls in the snapshot.
+
+The pickers always show the snapshot. A refused choice therefore leaves them on what the session really runs with, and the client reads a fresh snapshot after every refusal:
+
+| Code | Shown as |
+| --- | --- |
+| `revision_conflict` | The options changed elsewhere first; choose again. When the newer revision has the very same options (a saved draft, a new message), the client sends the choice again once by itself. |
+| `turn_active` | The session is working. The pickers are disabled with that sentence before anything is sent. |
+| `model_unavailable` | The model was disabled or removed. Nothing is selected in its place. |
+| `model_env` | The model is not offered where the session runs. When the user changes Env and the model does not follow, the client asks first and then sends the Env with the model cleared. |
+| `model_thinking`, `model_context` | The model does not support that effort or context window. |
+| `env_denied`, `env_unavailable` | The computer's policy does not allow that Env, or it is not ready (with the service's reason). |
+| `budget_policy`, `budget_limit` | A limit needs a token or a USD amount, of at least 1 token or above 0 USD. |
+| `phone_scope` | A locked control would have changed. The client cannot produce this. |
+
+## Ask Moguri
+
+`session.create` with `projectId: null` and `reference: "moguri"` starts the chat that answers from the Moguri docs and code bundled with the computer's Moguri. It is recognized afterwards with `isAskMoguriSession` (no project, and a home folder inside the reference bundle) and named **Ask Moguri** in lists and in the session's header. Its empty state and starters use the desktop's wording; a starter only fills the composer.
+
+| Code | Shown as |
+| --- | --- |
+| `moguri_reference_env` | Ask Moguri reads files on the computer, so it has to run on Local. |
+| `moguri_reference_missing` | The computer's Moguri has no bundled docs and code. |
+
+The desktop's card for a drafted bug report (`moguriReportDraft`) is not built on the phone.
+
+## Attachments (protocol 137)
+
+A phone attaches content, never a path: the bytes travel in the command and the service holds them in memory until the prompt is sent or the capture is dropped.
+
+| Command | Content | Limits |
+| --- | --- | --- |
+| `attachment.upload.add` | `data` (canonical base64) and `name`, the file's own name without a folder, at most 200 characters. The extension selects the kind. | `.png`, `.jpg`, `.jpeg`, `.webp`: a picture up to 8 MiB and 16 million pixels, kept as a PNG that must itself fit 8 MiB. `.pdf`, `.docx`, `.xlsx`: a parsed document up to 8 MiB, with `captureId` so it can be cancelled. Anything else: UTF-8 text without NUL up to 128 KiB. Videos are refused. |
+| `attachment.image.add` | `data` and `name` of a picture | As for pictures above. The client uses `attachment.upload.add` for every file, so the service decides the kind. |
+| `attachment.paste.add` | `text` of more than 50 lines | Up to 128 KiB. Shorter text belongs in the prompt (`attachment_text`). |
+| `attachment.document.cancel` | `captureId` of a document that is still being read | `409 document_capture` when none is running, which the SDK ignores |
+
+Each add command carries `stage: "draft"` or the `queueItemId` of a queued prompt, and returns an `id`. `attachment.staged` then returns the attachments, and `draft.save` or `queue.edit` keeps them. A message holds at most 16 attachments and 12 MiB (`ATTACHMENT_LIMITS`). The SDK's `DraftEditor` and `AttachmentCaptures` run this sequence; the client hands them base64 that the browser encodes off the main thread ([`src/gateway/files.ts`](../src/gateway/files.ts)).
+
+The client checks the same limits before it reads a file in full or sends anything, and names the file in the reason. The service still decides: `attachment_image` (not a picture it can read), `attachment_image_limit`, `attachment_upload` (name or encoding), `file_limit`, `attachment_limit`, `attachment_denied` (the service no longer holds that attachment), and `document_pending` when a prompt is sent or a queued prompt saved while a document is still being read. The client does not offer Send or Save while one of its own captures is pending.
+
+A camera photo is far larger than 8 MiB once it is a PNG. A JPEG or WebP picture of more than 2 million pixels is therefore made smaller on the phone and sent as JPEG, and the composer says so ([`src/gateway/pictures.ts`](../src/gateway/pictures.ts)). A PNG is sent as it is.
+
+### Slash commands typed on a phone
+
+The gateway refuses `/yolo` and `/autonomy` as prompt text (`phoneSlashViolation`). Every other slash command a phone types as a prompt still runs with the service's full authority, which is wider than the command scope above. That is an open item in the SDK, not something this client can close. The client offers no slash-command menu and no completion.
 
 ## Notifications (protocol 134)
 
@@ -132,6 +204,6 @@ Events carry no state, so each one calls for a full snapshot, which can be large
 
 - While connected, it waits between snapshot reads for as long as the last one took (250 ms to 10 s). An action you take, other than typing, reads at once.
 - A snapshot read may take 45 seconds. One failed read while the event stream is live keeps the last snapshot and reads again; a second one in a row shows the app as offline. Offline keeps the last snapshot on screen, in memory only, with the time it was read.
-- Sending or queuing a prompt finishes with the gateway's reply, not with the next snapshot. Slash commands still wait for the snapshot.
+- Sending or queuing a prompt finishes with the gateway's reply, not with the next snapshot. So do draft saves and attachment uploads. Slash commands still wait for the snapshot.
 - After 15 seconds in the background, or when the network returns, it opens a new event stream. Coming back to the app sooner does the same when it is not connected.
-- `MoguriClient.connect()` opens the event stream, which reconnects by itself, only after a first snapshot. When that first read times out or is refused (the computer sleeps, the login is not allowed yet), nothing in the SDK tries again. `PhoneClient.open()` therefore repeats the whole attempt after 1 second, doubling up to 30 seconds, until it connects, the credential turns out dead, the protocol versions differ or the user unpairs. **Try again** starts a fresh attempt at once and replaces one that hangs.
+- `MoguriClient.connect()` opens the event stream, which reconnects by itself, only after a first snapshot. `connect({ retry: true })` keeps trying after a first read that only timed out, but not after one that was refused (the login is not allowed yet), and it reports neither the attempt in progress nor the pause before the next one, which the offline banner shows. `PhoneClient.open()` therefore keeps its own loop: it repeats the whole attempt after 1 second, doubling up to 30 seconds, until it connects, the credential turns out dead, the protocol versions differ or the user unpairs. **Try again** starts a fresh attempt at once and replaces one that hangs.
