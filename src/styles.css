@@ -57,6 +57,7 @@ label { display: grid; gap: 6px; margin-bottom: 12px; }
 .message { min-width: 0; }
 .message.user { justify-self: end; background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
 .message.user p { white-space: pre-wrap; }
+.decision { max-width: 92%; overflow-wrap: anywhere; } .decision p { margin: 0; } .decision p + p { margin-top: 6px; }
 .message.notice { color: var(--muted); font-size: .85rem; }
 .rich > * { margin: 0 0 8px; }
 .rich > :last-child { margin-bottom: 0; }

@@ -154,6 +154,30 @@ test("chooses how Kupo routes from what the computer says is ready", async ({ pa
   await shot(page, "session-options-kupo");
 });
 
+test("shows which model decides for Kupo and what a slow local decision cost, with nothing to change here", async ({ page }) => {
+  await openSession(page, /Tidy the demo README/);
+  const sheet = await openOptions(page);
+  await expect(sheet.getByText("Kupo decision model")).toHaveCount(0);
+  await sheet.getByLabel("Model", { exact: true }).selectOption({ label: "Kupo" });
+  const row = sheet.getByText("Kupo decision model").locator("xpath=..");
+  await expect(row).toHaveText("Kupo decision model Automatic");
+  await expect(sheet.getByText("It picks how Kupo routes each prompt. Change it on your computer.")).toBeVisible();
+  gateway.chooseDecisionModel("fixture-local");
+  await expect(row).toHaveText("Kupo decision model Fixture Local Only");
+  await expect(row.locator("select, input, button")).toHaveCount(0);
+  await shot(page, "session-options-kupo-decision");
+  await sheet.getByRole("button", { name: "Done" }).click();
+  const warning = 'Decisions run on the local model "fixture-local". Local decision models are usually slower than small hosted ones, so each routed turn may wait longer before it starts. This decision took 7.3 s.';
+  gateway.recordDecision("session-done", "turn-d", { modelId: "fixture-local", location: "local", latencyMs: 7300, warnings: [{ code: "local-decision-model-slow", message: warning, modelId: "fixture-local", latencyMs: 7300 }] });
+  const chat = page.getByRole("list", { name: "Conversation" });
+  await expect(chat.getByText("Kupo decided with Fixture Local Only (local) in 7.3 s")).toBeVisible();
+  await expect(chat.getByText(warning)).toBeInViewport();
+  await shot(page, "kupo-decision");
+  await page.getByRole("tab", { name: "Insights" }).click();
+  await expect(page.getByRole("region", { name: "Insights" }).getByText("Kupo decision model", { exact: true }).locator("xpath=following-sibling::dd")).toHaveText("Fixture Local Only (set on your computer)");
+  expect(gateway.commands.map((entry) => entry.command.type)).toEqual(["session.configure"]);
+});
+
 test("starts Ask Moguri, shows what it is and drafts a prompt from a starter", async ({ page }) => {
   await page.getByRole("button", { name: "New session" }).click();
   await page.getByRole("list", { name: "Where to start" }).getByRole("button", { name: /^Ask Moguri/ }).click();

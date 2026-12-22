@@ -1,4 +1,4 @@
-import { compareSessionPriority, compareSessionPrompts, envLabel, inboxAttention, isAskMoguriSession, matchesSessionStatuses, sessionIndicator, sessionTitle, wordMatch, type Attention, type Controls, type PublicMessage, type QueueItem, type Session, type SessionNavigationStatus, type SessionPromptOrder, type Snapshot, type ToolCall, type UserQuestion } from "@moguri-dev/sdk";
+import { compareSessionPriority, compareSessionPrompts, envLabel, inboxAttention, isAskMoguriSession, matchesSessionStatuses, sessionIndicator, sessionTitle, wordMatch, type Attention, type Controls, type PublicMessage, type QueueItem, type RoutingTurn, type Session, type SessionNavigationStatus, type SessionPromptOrder, type Snapshot, type ToolCall, type UserQuestion } from "@moguri-dev/sdk";
 import { effortLabel, startupControls } from "./controls.ts";
 
 export interface SessionRow { session: Session; project: string | null; title: string; indicator: ReturnType<typeof sessionIndicator>; needsYou: boolean }
@@ -54,6 +54,23 @@ export function sessionOptions(snapshot: Pick<Snapshot, "provider">, controls: C
   return { model: model?.name ?? controls.modelId ?? "Not selected", effort, env: envLabel(controls.env) };
 }
 
+export const isKupo = (snapshot: Pick<Snapshot, "provider">, modelId: string | null) => snapshot.provider.models.find((entry) => entry.id === modelId)?.synthetic === true;
+/** The model that decides how Kupo routes, for options that select Kupo. Null for any other model, or while the computer uses a routing policy of its own. */
+export function kupoDecisionModel(snapshot: Pick<Snapshot, "provider" | "settings">, controls: Controls): string | null {
+  const { kupo } = snapshot.settings.values;
+  if (!isKupo(snapshot, controls.modelId) || kupo?.workflow !== "auto") return null;
+  return kupo.decisionModelId ? modelName(snapshot, kupo.decisionModelId) : "Automatic";
+}
+/** A model's name, or its ID when the computer does not offer it now. */
+export const modelName = (snapshot: Pick<Snapshot, "provider">, modelId: string): string => snapshot.provider.models.find((entry) => entry.id === modelId)?.name ?? modelId;
+
+export type KupoDecision = NonNullable<RoutingTurn["decision"]>;
+/** The routing decision of each finished turn of a session, by turn ID. */
+export function kupoDecisions(snapshot: Pick<Snapshot, "routings">, session: Pick<Session, "id" | "turnId">): Map<string, KupoDecision> {
+  return new Map(snapshot.routings.flatMap((routing) => routing.decision && routing.sessionId === session.id && routing.turnId !== session.turnId ? [[routing.turnId, routing.decision] as const] : []));
+}
+export const decisionTime = (ms: number): string => ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+
 /** What a new session gets from the defaults set on the computer. */
 export const startupOptions = (snapshot: Snapshot, projectId: string | null): SessionOptions => sessionOptions(snapshot, startupControls(snapshot, projectId));
 
@@ -70,16 +87,18 @@ export function movedQueue(queue: readonly Pick<QueueItem, "id">[], id: string, 
   return ids;
 }
 
-export type ConversationItem = { kind: "message"; message: PublicMessage } | { kind: "tools"; id: string; steps: PublicMessage[] };
+export type ConversationItem = { kind: "message"; message: PublicMessage } | { kind: "tools"; id: string; steps: PublicMessage[] } | { kind: "decision"; id: string; decision: KupoDecision };
 
-/** Spoken messages, with each run of tool results between them folded into one item. An assistant message's own calls repeat as those results. */
-export function conversationItems(messages: readonly PublicMessage[]): ConversationItem[] {
-  const items: ConversationItem[] = [];
+/** Spoken messages, with each run of tool results between them folded into one item. An assistant message's own calls repeat as those results. A turn that Kupo decided ends with its decision. */
+export function conversationItems(messages: readonly PublicMessage[], decisions: ReadonlyMap<string, KupoDecision> = new Map()): ConversationItem[] {
+  const items: ConversationItem[] = [], lastOfTurn = new Map(messages.map((message) => [message.turnId, message]));
   for (const message of messages) {
     const last = items.at(-1);
     if (message.role !== "tool") { if (message.text.trim()) items.push({ kind: "message", message }); }
     else if (last?.kind === "tools") last.steps.push(message);
     else items.push({ kind: "tools", id: message.id, steps: [message] });
+    const decision = lastOfTurn.get(message.turnId) === message && decisions.get(message.turnId);
+    if (decision) items.push({ kind: "decision", id: `decision-${message.turnId}`, decision });
   }
   return items;
 }

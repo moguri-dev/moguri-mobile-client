@@ -4,7 +4,7 @@ import type { PhoneClient } from "../gateway/client.ts";
 import { ASK_MOGURI_INTRO } from "./ask-moguri.ts";
 import { overridesFor, startupControls } from "./controls.ts";
 import { useAction } from "./hooks.ts";
-import { ASK_MOGURI, startupOptions } from "./model.ts";
+import { ASK_MOGURI, isKupo, startupOptions } from "./model.ts";
 import { OptionsLine, optionRows, OptionsSheet } from "./SessionOptions.tsx";
 
 export function NewSession({ client, snapshot, onBack, onCreated }: { client: PhoneClient; snapshot: Snapshot; onBack: () => void; onCreated: (sessionId: string) => void }) {
@@ -31,7 +31,7 @@ export function NewSession({ client, snapshot, onBack, onCreated }: { client: Ph
     return differing;
   }, [snapshot]);
   const modelPicked = overrides?.modelId !== undefined;
-  const kupo = snapshot.provider.models.find((model) => model.id === controls.modelId)?.synthetic === true;
+  const kupo = isKupo(snapshot, controls.modelId);
   return (
     <main className="new-session">
       <header className="bar">

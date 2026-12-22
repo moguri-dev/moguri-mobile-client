@@ -24,6 +24,7 @@ Every action is recorded as yours, with the phone's device ID as provenance.
 ## Cannot
 
 - Change settings, permissions, policy, allowed Envs, the defaults for new chats, the budgets set on your computer or credentials.
+- Choose the model that decides how Kupo routes. The app shows which one it is, and says to change it on your computer.
 - Choose or change a session's autonomy, automatic approvals or verbosity. The app shows no control for them and the gateway refuses a command that would change one.
 - Make a model it picked the default for new chats on your computer, pick a model your computer does not offer or an Env its policy does not allow, choose a worktree, or add a project.
 - Attach anything by naming it: no file path, folder, other session or GitHub address on your computer. Videos cannot be attached from a phone.

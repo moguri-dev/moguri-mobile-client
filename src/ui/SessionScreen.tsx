@@ -6,7 +6,7 @@ import { ASK_MOGURI_INTRO, ASK_MOGURI_STARTERS } from "./ask-moguri.ts";
 import { Composer, type Fill } from "./Composer.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { useAction } from "./hooks.ts";
-import { describeTool, isBusy, openQuestions, sessionPlace } from "./model.ts";
+import { describeTool, isBusy, kupoDecisions, openQuestions, sessionPlace } from "./model.ts";
 import { Options } from "./Options.tsx";
 import { CodeChange, WorkItem } from "./panes/GithubPanes.tsx";
 import { SideChat } from "./panes/SideChat.tsx";
@@ -37,7 +37,9 @@ export function SessionScreen({ client, snapshot, session, onBack, onOpenSession
   const questions = openQuestions(snapshot, session.id);
   const [view, setView] = useState<View>("chat"), views = sessionViews(session);
   const [fill, setFill] = useState<Fill | null>(null), writable = !session.readOnly && session.status !== "archived";
-  useEffect(() => { if (view === "chat") end.current?.scrollIntoView?.({ block: "end" }); }, [view, session.messages.length]);
+  // A Kupo turn's decision and its warnings are added below the last message when the turn ends.
+  const decisions = kupoDecisions(snapshot, session).size;
+  useEffect(() => { if (view === "chat") end.current?.scrollIntoView?.({ block: "end" }); }, [view, session.messages.length, decisions]);
   useLayoutEffect(() => { if (view !== "chat") document.documentElement.scrollTop = 0; }, [view]);
   const pane = { client, session, snapshot, onOpenSession };
   return (
@@ -68,7 +70,7 @@ export function SessionScreen({ client, snapshot, session, onBack, onOpenSession
       {view === "insights" && <Insights session={session} snapshot={snapshot} />}
       {view === "chat" && <>
         {isAskMoguriSession(session) && !session.messages.length && <AskMoguriIntro onChoose={writable ? (text) => setFill({ text }) : null} />}
-        <Conversation messages={session.messages} />
+        <Conversation snapshot={snapshot} session={session} />
         <div ref={end} />
         {session.pendingApproval && <ApprovalCard client={client} session={session} approval={session.pendingApproval} />}
         {questions.length > 0 && <Questions client={client} questions={questions} />}

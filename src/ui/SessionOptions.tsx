@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { budgetLabel, choicesFor, effortLabel, envChoices, losesModel, parseBudget, windowLabel, withBudget, withEffort, withEnv, withKupoMode, withModel, withWindow, type KupoRouting } from "./controls.ts";
 import { useAction, useRead } from "./hooks.ts";
-import { isBusy, sessionOptions } from "./model.ts";
+import { isBusy, isKupo, kupoDecisionModel, sessionOptions } from "./model.ts";
 import { Options } from "./Options.tsx";
 import { Sheet } from "./Sheet.tsx";
 
@@ -46,6 +46,7 @@ export function OptionsSheet({ snapshot, controls, routing, kupoNote, busy, erro
     if (losesModel(snapshot, controls, env) && !confirm(`${modelName} is not offered on ${envLabel(env)}. Switch and clear the model? You then pick one that runs there.`)) return;
     onChange(withEnv(snapshot, controls, env));
   };
+  const decisionModel = kupoDecisionModel(snapshot, controls);
   const window = controls.modelOptions?.contextWindow, effort = controls.modelOptions?.thinkingEffort;
   return (
     <Sheet label="Session options" onClose={onClose}>
@@ -73,6 +74,10 @@ export function OptionsSheet({ snapshot, controls, routing, kupoNote, busy, erro
           </select>
         </label>
       )}
+      {decisionModel && <>
+        <p className="fixed-option"><span>Kupo decision model</span> {decisionModel}</p>
+        <p className="hint">It picks how Kupo routes each prompt. Change it on your computer.</p>
+      </>}
       {choices.windows.length > 0 && (
         <label>Context window
           <select aria-label="Context window" value={window && choices.windows.includes(window) ? String(window) : ""} disabled={off} onChange={(event) => onChange(withWindow(controls, event.target.value ? Number(event.target.value) : null))}>
@@ -135,7 +140,7 @@ function BudgetPicker({ budget, disabled, onChange }: { budget: Controls["budget
  */
 export function SessionControls({ client, snapshot, session }: { client: PhoneClient; snapshot: Snapshot; session: Session }) {
   const [open, setOpen] = useState(false), { busy, error, run } = useAction();
-  const { controls } = session, kupo = snapshot.provider.models.find((model) => model.id === controls.modelId)?.synthetic === true;
+  const { controls } = session, kupo = isKupo(snapshot, controls.modelId);
   // The computer decides how Kupo routes unless its workflow is automatic; only then are there routings to choose from.
   const automatic = snapshot.settings.values.kupo?.workflow === "auto";
   const routing = useRead(`${session.id}:${session.revision}:routing`, open && kupo ? async (signal): Promise<KupoRouting> => {

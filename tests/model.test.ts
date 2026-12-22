@@ -1,6 +1,6 @@
-import type { Controls, Snapshot } from "@moguri-dev/sdk";
+import type { Controls, RoutingTurn, Snapshot } from "@moguri-dev/sdk";
 import { describe, expect, it } from "vitest";
-import { NO_FILTERS, conversationItems, inboxEntries, movedQueue, openQuestions, projectName, sessionOptions, sessionRows, startupOptions, toolSummary } from "../src/ui/model.ts";
+import { NO_FILTERS, conversationItems, decisionTime, inboxEntries, kupoDecisionModel, kupoDecisions, movedQueue, openQuestions, projectName, sessionOptions, sessionRows, startupOptions, toolSummary } from "../src/ui/model.ts";
 import { fixtureSnapshot } from "../scripts/fake-gateway/fixtures.ts";
 
 describe("view model", () => {
@@ -23,7 +23,7 @@ describe("view model", () => {
   });
   it("folds tool results between messages and names what each step did", () => {
     const items = conversationItems(fixtureSnapshot().sessions.find((session) => session.id === "session-done")!.messages);
-    expect(items.map((item) => item.kind === "tools" ? item.steps.map(toolSummary) : item.message.id)).toEqual(["m5a", ["wc -l README.md", "npm run lint"], "m5"]);
+    expect(items.map((item) => item.kind === "tools" ? item.steps.map(toolSummary) : item.kind === "message" ? item.message.id : item.id)).toEqual(["m5a", ["wc -l README.md", "npm run lint"], "m5"]);
   });
   it("moves a queued prompt one place and stops at the ends", () => {
     const queue = ["a", "b", "c"].map((id) => ({ id }));
@@ -92,5 +92,38 @@ describe("what a new session starts with", () => {
     const snapshot = fixtureSnapshot();
     snapshot.settings.values.startup.global = {};
     expect(startupOptions(snapshot, null)).toMatchObject({ model: "Not selected", effort: "Not selected" });
+  });
+});
+
+describe("who decides for Kupo", () => {
+  const controls = (modelId: string | null) => ({ env: "Local", modelId, autonomy: "Manual", budget: { kind: "unlimited" } }) as Controls;
+  const chosen = (kupo: object, modelId: string | null = "kupo") => {
+    const snapshot = fixtureSnapshot();
+    Object.assign(snapshot.settings.values, { kupo });
+    return kupoDecisionModel(snapshot, controls(modelId));
+  };
+  const decision = { modelId: "fixture-local", location: "local" as const, latencyMs: 7300, warnings: [] };
+  const routing = (turnId: string, change: Partial<RoutingTurn> = {}) => ({ sessionId: "session-done", turnId, decision, ...change }) as RoutingTurn;
+
+  it("names the saved model, says Automatic when none is saved, and its ID when the computer no longer offers it", () => {
+    expect(chosen({ workflow: "auto" })).toBe("Automatic");
+    expect(chosen({ workflow: "auto", decisionModelId: null })).toBe("Automatic");
+    expect(chosen({ workflow: "auto", decisionModelId: "fixture-local" })).toBe("Fixture Local Only");
+    expect(chosen({ workflow: "auto", decisionModelId: "model-gone" })).toBe("model-gone");
+  });
+  it("says nothing for another model or another routing policy", () => {
+    expect(chosen({ workflow: "auto" }, "fixture-model")).toBeNull();
+    expect(chosen({ workflow: "auto" }, null)).toBeNull();
+    expect(chosen({ workflow: "single" })).toBeNull();
+  });
+  it("puts a finished turn's decision after its last message, and none on a running turn or another session's", () => {
+    const { messages } = fixtureSnapshot().sessions.find((session) => session.id === "session-done")!;
+    const kinds = (turnId: string | null, routings: RoutingTurn[]) => conversationItems(messages, kupoDecisions({ routings }, { id: "session-done", turnId })).map((item) => item.kind);
+    expect(kinds(null, [routing("turn-d")])).toEqual(["message", "tools", "message", "decision"]);
+    expect(kinds("turn-d", [routing("turn-d")])).not.toContain("decision");
+    expect(kinds(null, [routing("turn-d", { sessionId: "session-running" }), { sessionId: "session-done", turnId: "turn-d" } as RoutingTurn])).not.toContain("decision");
+  });
+  it("words the time it took", () => {
+    expect([decisionTime(240), decisionTime(7300)]).toEqual(["240 ms", "7.3 s"]);
   });
 });

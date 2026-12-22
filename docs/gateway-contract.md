@@ -112,6 +112,8 @@ Besides sessions, questions and attention, the client reads these fields. All bu
 | `sessions[].controls`, `sessions[].revision` and `provider.models` (`thinkingLevels`, `contextWindow`, `supportedContextWindows`, `environments`, `synthetic`) | The options shown in a session's composer and under Insights, and the choices its pickers offer |
 | `policy.allowedEnvs` and `capabilities` | The Envs offered under **Runs on**; one that is not ready is listed with its reason and cannot be chosen |
 | `settings.values.kupo.workflow` | Whether Kupo's routing can be chosen at all (only while it is `auto`) |
+| `settings.values.kupo.decisionModelId` | The model that decides how Kupo routes, shown read-only in the session options and under Insights; absent or `null` reads **Automatic**. A phone cannot change it, and the gateway refuses the `routing.decision-models` query and `/kupo decision MODEL_ID`. |
+| `routings[].decision` | On a finished Kupo turn: the model that decided, whether it is local or hosted, how long it took and the SDK's own `warnings`, shown as they are |
 | `sessions[].draft.attachments`, `sessions[].queue[].attachments`, `sessions[].messages[].attachments` | The attachments of the composer, of a queued prompt and of a sent prompt |
 | `sessions[].homeRoot` | Recognizing an Ask Moguri chat, with the SDK's `isAskMoguriSession` |
 | `hostVersions` (`{ sdk, app }`, added by the gateway from protocol 137) | **About**: which Moguri the computer runs. `app` is `null` when the service runs outside the desktop app. |

@@ -40,7 +40,7 @@ describe("phone command scope", () => {
     expect(() => assertPhoneCommand({ type: "queue.edit", sessionId: "s", messageId: "m", expectedRevision: 1, text })).toThrow(/autonomy on your computer/);
     expect(() => assertPhoneCommand({ type: "queue.add", sessionId: "s", expectedRevision: 1, text })).toThrow(PhoneScopeError);
   });
-  it.each(["/approve", "/kupo set fixture-model"])("refuses %s, which the computer decides", (text) => {
+  it.each(["/approve", "/kupo set fixture-model", "/kupo decision fixture-local", "/kupo decision auto"])("refuses %s, which the computer decides", (text) => {
     expect(() => assertPhoneCommand({ type: "queue.add", sessionId: "s", expectedRevision: 1, text })).toThrow(PhoneScopeError);
   });
   it("attaches content, never a path on the computer", () => {

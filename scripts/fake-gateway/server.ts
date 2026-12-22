@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { PHONE_UPLOAD_BODY_BYTES, PHONE_UPLOAD_COMMAND_TYPES, PROTOCOL_VERSION, type Command, type Controls, type PhoneHostVersions, type PlatformQuery, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
+import { PHONE_UPLOAD_BODY_BYTES, PHONE_UPLOAD_COMMAND_TYPES, PROTOCOL_VERSION, type Command, type Controls, type PhoneHostVersions, type PlatformQuery, type RoutingTurn, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
 import { assertPhoneCommand, assertPhoneQuery, PhoneScopeError } from "../../src/gateway/scope.ts";
 import { fakeAttachments } from "./attachments.ts";
 import { FIXTURE_HOST_VERSIONS, FIXTURE_PROFILE, fixtureSnapshot, REFERENCE_ROOT, session as fixtureSession } from "./fixtures.ts";
@@ -457,6 +457,17 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     touchSession: (sessionId: string, controls: Partial<Controls> = {}) => { updateSession(sessionId, (session) => ({ controls: { ...session.controls, ...controls } })); },
     /** Takes a model away, like a provider that was disabled, without telling the phone. */
     withdrawModel: (modelId: string) => { snapshot = { ...snapshot, provider: { ...snapshot.provider, models: snapshot.provider.models.filter((model) => model.id !== modelId) } }; },
+    /** Saves Kupo's decision model on the computer, or null for Kupo's own choice, and tells the phone. */
+    chooseDecisionModel: (decisionModelId: string | null) => {
+      const { settings } = snapshot;
+      snapshot = { ...snapshot, settings: { ...settings, revision: settings.revision + 1, values: { ...settings.values, kupo: { ...settings.values.kupo, decisionModelId } as typeof settings.values.kupo } } };
+      emit("settings.updated", null, {});
+    },
+    /** Records which model decided how Kupo routed a turn. */
+    recordDecision: (sessionId: string, turnId: string, decision: NonNullable<RoutingTurn["decision"]>) => {
+      snapshot = { ...snapshot, routings: [...snapshot.routings, { id: `routing-${turnId}`, sessionId, turnId, status: "completed", decision } as RoutingTurn] };
+      emit("routing.completed", sessionById(sessionId), {});
+    },
     /** A service that runs outside the desktop app has no bundled docs, so Ask Moguri cannot start. */
     withoutReference: () => { referenceBundled = false; },
     /** What the gateway says the computer runs, or null for a gateway that says nothing. */
