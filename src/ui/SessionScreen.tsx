@@ -1,4 +1,4 @@
-import { isAskMoguriSession, sessionIndicator, sessionTitle, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
+import { isAskMoguriSession, isRepositoryCreationCall, sessionIndicator, sessionTitle, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { AgentCommands } from "./AgentCommands.tsx";
@@ -96,19 +96,21 @@ function AskMoguriIntro({ onChoose }: { onChoose: ((prompt: string) => void) | n
   );
 }
 
-function ApprovalCard({ client, session, approval }: { client: PhoneClient; session: Session; approval: NonNullable<Session["pendingApproval"]> }) {
+export function ApprovalCard({ client, session, approval }: { client: PhoneClient; session: Session; approval: NonNullable<Session["pendingApproval"]> }) {
   const { busy, error, run } = useAction();
   const respond = (allow: boolean) => void run(() => client.command({ type: "approval.respond", sessionId: session.id, approvalId: approval.id, allow }));
+  const denyOnly = isRepositoryCreationCall(approval.call);
   return (
     <section className="card attention" aria-label="Approval needed">
       <h2>Allow {approval.call.name}?</h2>
       <pre>{describeTool(approval.call)}</pre>
       {approval.recommendation && <p className="hint">Advice (not a decision): {approval.recommendation}</p>}
       <div className="actions">
-        <button className="primary" disabled={busy} onClick={() => respond(true)}>Allow once</button>
+        {!denyOnly && <button className="primary" disabled={busy} onClick={() => respond(true)}>Allow once</button>}
         <button disabled={busy} onClick={() => respond(false)}>Deny</button>
       </div>
-      <p className="hint">Saving a lasting permission rule is only possible on your computer.</p>
+      <p className="hint">{denyOnly ? "Creating a repository can only be approved on your computer. You can deny it here."
+        : "Saving a lasting permission rule is only possible on your computer."}</p>
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );

@@ -28,6 +28,7 @@ Every action is recorded as yours, with the phone's device ID as provenance.
 - Make a model it picked the default for new chats on your computer, pick a model your computer does not offer or an Env its policy does not allow, choose a worktree, or add a project.
 - Attach anything by naming it: no file path, folder, other session or GitHub address on your computer. Videos cannot be attached from a phone.
 - Save a lasting permission rule ("remember" on an approval is refused).
+- Approve creating a new GitHub repository. The phone can only deny it.
 - Log in to providers or delete sessions or projects.
 - Open a terminal in any other folder, run a project script, or use a terminal at all while **Phone terminals** is off.
 - Commit, stage, rebase, tag, force push or change a remote; publish releases; change repository settings; read CI logs or any repository other than the session project's own.
@@ -46,7 +47,7 @@ Every action is recorded as yours, with the phone's device ID as provenance.
 
 ## Open: slash commands typed on a phone
 
-The command scope above limits what the app can send as a command. It does not yet limit what a prompt can do when its text is a slash command: the gateway refuses `/yolo` and `/autonomy`, and every other slash command typed as a prompt runs with the service's full authority. Closing that is an open item in `moguri-dev/moguri-sdk`. This app offers no slash-command menu or completion, but it does not stop you from typing one. Until the gateway scopes them, treat a paired phone as able to do through slash commands what you can do with them at the computer.
+The command scope above limits what the app can send as a command. It does not yet limit what a prompt can do when its text is a slash command: the gateway refuses `/yolo`, `/autonomy`, `/approve` and every form of `/kupo` that changes a setting, and every other slash command typed as a prompt runs with the service's full authority. Closing that is an open item in `moguri-dev/moguri-sdk`. This app offers no slash-command menu or completion, but it does not stop you from typing one. Until the gateway scopes them, treat a paired phone as able to do through slash commands what you can do with them at the computer.
 
 ## Credential storage
 

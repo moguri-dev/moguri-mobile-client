@@ -78,7 +78,7 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 | `queue.edit`, `queue.reorder`, `queue.remove` | Edit a queued prompt's text and the attachments the service captured for it, change the order or delete one |
 | `attachment.image.add`, `attachment.upload.add`, `attachment.paste.add`, `attachment.document.cancel` | Attach content to the draft or to a queued prompt, and stop a document that is still being read. See [Attachments](#attachments-protocol-137). |
 | `session.stop` | Stop running work |
-| `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. |
+| `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. Allowing a request for a new repository (`isRepositoryCreationCall`) is refused too, so the client offers only **Deny** for it. |
 | `question.answer`, `question.answer_batch` | Answer structured questions |
 | `attention.acknowledge` | Mark Inbox items read (not an answer or approval) |
 | `terminal.open`, `terminal.close` | Open a terminal in the session's own folder (`root` and `scriptId` are refused) and close one. Only while the gateway's terminals switch is on. |
@@ -177,7 +177,7 @@ A camera photo is far larger than 8 MiB once it is a PNG. A JPEG or WebP picture
 
 ### Slash commands typed on a phone
 
-The gateway refuses `/yolo` and `/autonomy` as prompt text (`phoneSlashViolation`). Every other slash command a phone types as a prompt still runs with the service's full authority, which is wider than the command scope above. That is an open item in the SDK, not something this client can close. The client offers no slash-command menu and no completion.
+The gateway refuses `/yolo`, `/autonomy`, `/approve` and every form of `/kupo` that changes a setting as prompt text (`phoneSlashViolation`). Every other slash command a phone types as a prompt still runs with the service's full authority, which is wider than the command scope above. That is an open item in the SDK, not something this client can close. The client offers no slash-command menu and no completion.
 
 ## Notifications (protocol 134)
 
