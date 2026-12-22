@@ -39,7 +39,13 @@ export function SessionScreen({ client, snapshot, session, onBack, onOpenSession
   const [fill, setFill] = useState<Fill | null>(null), writable = !session.readOnly && session.status !== "archived";
   // A Kupo turn's decision and its warnings are added below the last message when the turn ends.
   const decisions = kupoDecisions(snapshot, session).size;
-  useEffect(() => { if (view === "chat") end.current?.scrollIntoView?.({ block: "end" }); }, [view, session.messages.length, decisions]);
+  useEffect(() => {
+    const last = end.current;
+    if (view !== "chat" || !last) return;
+    // The composer sticks to the bottom of the screen and would cover the end of the conversation.
+    last.style.scrollMarginBottom = `${last.parentElement?.querySelector<HTMLElement>(".composer")?.offsetHeight ?? 0}px`;
+    last.scrollIntoView?.({ block: "end" });
+  }, [view, session.messages.length, decisions]);
   useLayoutEffect(() => { if (view !== "chat") document.documentElement.scrollTop = 0; }, [view]);
   const pane = { client, session, snapshot, onOpenSession };
   return (

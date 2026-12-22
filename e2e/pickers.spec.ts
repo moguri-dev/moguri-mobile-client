@@ -171,7 +171,12 @@ test("shows which model decides for Kupo and what a slow local decision cost, wi
   gateway.recordDecision("session-done", "turn-d", { modelId: "fixture-local", location: "local", latencyMs: 7300, warnings: [{ code: "local-decision-model-slow", message: warning, modelId: "fixture-local", latencyMs: 7300 }] });
   const chat = page.getByRole("list", { name: "Conversation" });
   await expect(chat.getByText("Kupo decided with Fixture Local Only (local) in 7.3 s")).toBeVisible();
-  await expect(chat.getByText(warning)).toBeInViewport();
+  await expect(chat.getByText(warning)).toBeVisible();
+  // Not only on the page: above the composer, which sticks to the bottom of the screen.
+  await expect.poll(async () => {
+    const [said, composer] = await Promise.all([chat.getByText(warning).boundingBox(), page.getByRole("region", { name: "Composer" }).boundingBox()]);
+    return said!.y + said!.height <= composer!.y;
+  }).toBe(true);
   await shot(page, "kupo-decision");
   await page.getByRole("tab", { name: "Insights" }).click();
   await expect(page.getByRole("region", { name: "Insights" }).getByText("Kupo decision model", { exact: true }).locator("xpath=following-sibling::dd")).toHaveText("Fixture Local Only (set on your computer)");
