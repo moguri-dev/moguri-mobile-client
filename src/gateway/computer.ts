@@ -21,6 +21,8 @@ export interface AndroidDetails {
   webView: string | null;
   /** How often the shell looks for notifications while the app is off screen. */
   backgroundCheckMinutes: number | null;
+  /** True in a shell that opens the phone's file picker for `<input type="file">`. A shell without it ignores the tap. */
+  fileChooser: boolean;
 }
 /** The Android shell this page runs in. `details` is null in a shell without `appInfo()`. */
 export interface AndroidApp { version: string; details: AndroidDetails | null }
@@ -52,7 +54,7 @@ export function androidApp(userAgent: string = navigator.userAgent): AndroidApp 
     version: text(info?.versionName) ?? token ?? "unknown",
     details: info && {
       versionCode: count(info.versionCode), buildType: text(info.buildType), packageName: text(info.packageName), androidRelease: text(info.androidRelease),
-      sdkInt: count(info.sdkInt), webView: text(info.webView), backgroundCheckMinutes: count(info.backgroundCheckMinutes),
+      sdkInt: count(info.sdkInt), webView: text(info.webView), backgroundCheckMinutes: count(info.backgroundCheckMinutes), fileChooser: info.fileChooser === true,
     },
   };
 }

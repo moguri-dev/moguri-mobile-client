@@ -1,5 +1,6 @@
 import { sentPromptText, type PublicMessage } from "@moguri-dev/sdk";
 import { useState } from "react";
+import { attachmentName } from "../gateway/files.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { conversationItems, toolSummary } from "./model.ts";
 import { RichText } from "./RichText.tsx";
@@ -20,6 +21,7 @@ export function Conversation({ messages }: { messages: readonly PublicMessage[] 
           return (
             <li key={message.id} className={`message ${message.role}`}>
               <RichText text={text} />
+              {message.attachments && message.attachments.length > 0 && <p className="sent-attachments">Attached: {message.attachments.map(attachmentName).join(", ")}</p>}
               <div className="message-actions"><CopyButton className="link" text={text} label={message.role === "user" ? "Copy prompt" : "Copy message"} /></div>
             </li>
           );

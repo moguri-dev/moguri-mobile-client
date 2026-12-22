@@ -78,7 +78,7 @@ export function fixtureSnapshot(): Snapshot {
     capabilities: [{ env: "Local", ready: true, reason: "" }, { env: "Sandbox", ready: true, reason: "" }, { env: "Remote", ready: false, reason: "No remote host is set up." }], githubOperations: [], sessionTelemetry: {},
     // The garden project has its own default model; everything else starts with the computer's.
     projectConfigurations: [{ ...garden, revision: 1, values: { ...garden.values, defaults: { modelId: "fixture-small" } } }], lastModelSelection: null,
-    settings: { revision: 1, permissionRevision: 1, values: { notifications: { inApp: true }, startup: { global: { modelId: "fixture-model", modelOptions: { thinkingEffort: "medium" } }, profile: {} } }, defaults: {} },
+    settings: { revision: 1, permissionRevision: 1, values: { notifications: { inApp: true }, kupo: { workflow: "auto" }, startup: { global: { modelId: "fixture-model", modelOptions: { thinkingEffort: "medium" } }, profile: {} } }, defaults: {} },
     issues: [{ id: "card-1", projectId: "project-sample", number: 3, title: "Rename the widget", body: "Keep the old export.", archived: false }], managedWorkspaces: [], changeSets: [], terminals: [],
   } as unknown as Snapshot;
 }

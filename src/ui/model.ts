@@ -1,4 +1,5 @@
-import { compareSessionPriority, compareSessionPrompts, envLabel, fallbackUnavailableDefaultModel, inboxAttention, isAgentHarnessModel, matchesSessionStatuses, resolveControls, sessionIndicator, sessionTitle, wordMatch, type Attention, type Controls, type PublicMessage, type QueueItem, type Session, type SessionNavigationStatus, type SessionPromptOrder, type Snapshot, type ThinkingEffort, type ToolCall, type UserQuestion } from "@moguri-dev/sdk";
+import { compareSessionPriority, compareSessionPrompts, envLabel, inboxAttention, isAskMoguriSession, matchesSessionStatuses, sessionIndicator, sessionTitle, wordMatch, type Attention, type Controls, type PublicMessage, type QueueItem, type Session, type SessionNavigationStatus, type SessionPromptOrder, type Snapshot, type ToolCall, type UserQuestion } from "@moguri-dev/sdk";
+import { effortLabel, startupControls } from "./controls.ts";
 
 export interface SessionRow { session: Session; project: string | null; title: string; indicator: ReturnType<typeof sessionIndicator>; needsYou: boolean }
 
@@ -9,6 +10,10 @@ export const needsYou = (session: Session): boolean =>
 export const projectName = (snapshot: Snapshot, { projectId }: Pick<Session, "projectId">): string | null =>
   snapshot.projects.find((project) => project.id === projectId)?.name ?? null;
 
+export const ASK_MOGURI = "Ask Moguri";
+/** The line above a session's title: its project, or "Ask Moguri" for the chat about Moguri itself, which has no project. */
+export const sessionPlace = (snapshot: Snapshot, session: Session): string | null => isAskMoguriSession(session) ? ASK_MOGURI : projectName(snapshot, session);
+
 /** What the session list shows. `project` is a project ID, "" for free chats or null for every session. */
 export interface SessionFilters { query: string; statuses: readonly SessionNavigationStatus[]; project: string | null; order: SessionPromptOrder }
 export const NO_FILTERS: SessionFilters = { query: "", statuses: [], project: null, order: "default" };
@@ -18,9 +23,9 @@ export function sessionRows(snapshot: Snapshot, filters: SessionFilters = NO_FIL
   const { query, statuses, project, order } = filters;
   return snapshot.sessions
     .filter((session) => session.status !== "archived" && session.archivedAt === null && (project === null || (session.projectId ?? "") === project) &&
-      matchesSessionStatuses(session, snapshot, statuses) && wordMatch(query, `${sessionTitle(session)} ${projectName(snapshot, session) ?? ""}`))
+      matchesSessionStatuses(session, snapshot, statuses) && wordMatch(query, `${sessionTitle(session)} ${sessionPlace(snapshot, session) ?? ""}`))
     .sort((a, b) => order === "default" ? compareSessionPriority(a, b, snapshot) : compareSessionPrompts(a, b, order))
-    .map((session) => ({ session, project: projectName(snapshot, session), title: sessionTitle(session), indicator: sessionIndicator(session, snapshot), needsYou: needsYou(session) }));
+    .map((session) => ({ session, project: sessionPlace(snapshot, session), title: sessionTitle(session), indicator: sessionIndicator(session, snapshot), needsYou: needsYou(session) }));
 }
 
 export interface InboxEntry { attention: Attention; session: Session | null; project: string | null; title: string }
@@ -29,7 +34,7 @@ export function inboxEntries(snapshot: Snapshot): InboxEntry[] {
   const sessions = new Map(snapshot.sessions.map((session) => [session.id, session]));
   return inboxAttention(snapshot.attention).map((attention) => {
     const session = attention.sessionId ? sessions.get(attention.sessionId) ?? null : null;
-    return { attention, session, project: session && projectName(snapshot, session), title: session ? sessionTitle(session) : "Moguri" };
+    return { attention, session, project: session && sessionPlace(snapshot, session), title: session ? sessionTitle(session) : "Moguri" };
   });
 }
 
@@ -39,10 +44,8 @@ export function openQuestions(snapshot: Snapshot, sessionId: string): UserQuesti
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
-/** What a session runs with, in the desktop's words. A phone reads these; it cannot change them yet. */
+/** What a session runs with, in the desktop's words. */
 export interface SessionOptions { model: string; effort: string; env: string }
-
-const effortLabel = (effort: ThinkingEffort): string => effort === "xhigh" ? "Extra high" : effort[0]!.toUpperCase() + effort.slice(1);
 
 export function sessionOptions(snapshot: Pick<Snapshot, "provider">, controls: Controls): SessionOptions {
   const model = snapshot.provider.models.find((entry) => entry.id === controls.modelId) ?? null, chosen = controls.modelOptions?.thinkingEffort;
@@ -51,19 +54,8 @@ export function sessionOptions(snapshot: Pick<Snapshot, "provider">, controls: C
   return { model: model?.name ?? controls.modelId ?? "Not selected", effort, env: envLabel(controls.env) };
 }
 
-/** What a new session gets from the defaults set on the computer, resolved from the same layers as the service does when it creates one. */
-export function startupOptions(snapshot: Snapshot, projectId: string | null): SessionOptions {
-  const { settings } = snapshot, configuration = snapshot.projectConfigurations.find((entry) => entry.projectId === projectId) ?? null;
-  const resolved = resolveControls([
-    { source: "global", values: settings.values.startup.global }, { source: "profile", values: settings.values.startup.profile },
-    { source: "project", values: configuration?.values.defaults ?? {} },
-  ], { settingsRevision: settings.revision, projectRevision: configuration?.revision ?? null }, snapshot.lastModelSelection);
-  // A saved default the computer no longer offers falls back to the model of the latest chat. Before the catalogue arrives, nothing is known to be gone.
-  const offered = new Set(snapshot.provider.models.map((model) => model.id));
-  const { controls } = snapshot.provider.catalogue ? fallbackUnavailableDefaultModel(resolved, (modelId) => isAgentHarnessModel({ id: modelId }) || offered.has(modelId),
-    snapshot.sessions.filter((session) => session.kind === "agent")) : resolved;
-  return sessionOptions(snapshot, controls);
-}
+/** What a new session gets from the defaults set on the computer. */
+export const startupOptions = (snapshot: Snapshot, projectId: string | null): SessionOptions => sessionOptions(snapshot, startupControls(snapshot, projectId));
 
 export const isBusy = (session: Session): boolean => session.turnId !== null && (session.status === "running" || session.status === "stopping");
 

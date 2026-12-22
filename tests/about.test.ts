@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LinkState } from "../src/gateway/client.ts";
 import { androidAbout, androidApp, reportProtocolVersion } from "../src/gateway/computer.ts";
 import type { AndroidBridge } from "../src/gateway/push.ts";
-import { aboutFacts, aboutText, protocolAdvice, type AboutInput } from "../src/ui/about.ts";
+import { aboutFacts, aboutText, computerMoguri, protocolAdvice, type AboutInput } from "../src/ui/about.ts";
 
 const link: LinkState = { attempting: false, retrying: false, snapshotAt: null, computerProtocol: null };
 const input = (change: Partial<AboutInput> = {}): AboutInput => ({
-  computer: "fixture-laptop", address: "https://fixture-laptop.example.ts.net", android: null, status: "connected", error: null, link, userAgent: "FixtureBrowser/1.0", ...change,
+  computer: "fixture-laptop", address: "https://fixture-laptop.example.ts.net", android: null, status: "connected", error: null, link, userAgent: "FixtureBrowser/1.0", hostVersions: null, ...change,
 });
 const facts = (change?: Partial<AboutInput>) => Object.fromEntries(aboutFacts(input(change)));
 
@@ -19,6 +19,13 @@ describe("About", () => {
       Connection: "Connected", "Last update": "none yet", Browser: "FixtureBrowser/1.0",
     });
     expect(facts()["Phone app"]).toBeTruthy();
+  });
+  it("says which Moguri the computer runs once a snapshot told it, and why it does not know otherwise", () => {
+    expect(facts({ hostVersions: { sdk: "0.36.0", app: "0.36.1" } })).toMatchObject({ "Computer's Moguri app": "0.36.1", "Computer's Moguri SDK": "0.36.0" });
+    expect(facts({ hostVersions: { sdk: "0.36.0", app: null } })).toMatchObject({ "Computer's Moguri app": expect.stringMatching(/^not the desktop app/), "Computer's Moguri SDK": "0.36.0" });
+    expect(facts({ hostVersions: undefined })["Computer's Moguri"]).toMatch(/too old to report it/);
+    expect(computerMoguri(null)).toEqual([["Computer's Moguri", "unknown (nothing was read from your computer yet)"]]);
+    expect(computerMoguri(undefined)).toEqual([["Computer's Moguri", "unknown (this Moguri is too old to report it)"]]);
   });
   it("shows the computer's protocol once a snapshot said it", () => {
     expect(facts({ link: { ...link, computerProtocol: 135, snapshotAt: Date.UTC(2026, 0, 2, 3, 4) } })).toMatchObject({
@@ -60,8 +67,8 @@ describe("the Android shell", () => {
   afterEach(() => { delete window.MoguriAndroid; vi.restoreAllMocks(); });
   const chrome = "Mozilla/5.0 (Linux; Android 16; Fixture Phone) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36";
   const released: AndroidBridge = { notificationsEnabled: () => false, enableNotifications: () => {}, disableNotifications: () => {} };
-  const described = { versionName: "1.5.0", versionCode: 1_005_000, buildType: "release", packageName: "dev.moguri.android", androidRelease: "17", sdkInt: 37, webView: "com.example.webview 140.0.1.2", backgroundCheckMinutes: 10 };
-  const details = { versionCode: 1_005_000, buildType: "release", packageName: "dev.moguri.android", androidRelease: "17", sdkInt: 37, webView: "com.example.webview 140.0.1.2", backgroundCheckMinutes: 10 };
+  const described = { versionName: "1.5.0", versionCode: 1_005_000, buildType: "release", packageName: "dev.moguri.android", androidRelease: "17", sdkInt: 37, webView: "com.example.webview 140.0.1.2", backgroundCheckMinutes: 10, fileChooser: false };
+  const details = { versionCode: 1_005_000, buildType: "release", packageName: "dev.moguri.android", androidRelease: "17", sdkInt: 37, webView: "com.example.webview 140.0.1.2", backgroundCheckMinutes: 10, fileChooser: false };
 
   it("takes its version from the user agent when the shell does not describe itself", () => {
     expect(androidApp(`${chrome} MoguriAndroid/1.4.2`)).toEqual({ version: "1.4.2", details: null });
@@ -82,7 +89,7 @@ describe("the Android shell", () => {
   it("keeps what it can read and marks the rest unknown", () => {
     window.MoguriAndroid = { ...released, appInfo: () => JSON.stringify({ versionName: 15, versionCode: "many", webView: null, backgroundCheckMinutes: 0, sdkInt: 37 }) };
     expect(androidApp(`${chrome} MoguriAndroid/1.4.2`)).toEqual({
-      version: "1.4.2", details: { versionCode: null, buildType: null, packageName: null, androidRelease: null, sdkInt: 37, webView: null, backgroundCheckMinutes: null },
+      version: "1.4.2", details: { versionCode: null, buildType: null, packageName: null, androidRelease: null, sdkInt: 37, webView: null, backgroundCheckMinutes: null, fileChooser: false },
     });
   });
   it.each([["text that is not JSON", () => "not json"], ["JSON that is no object", () => "[1]"], ["a failure", () => { throw new Error("bridge gone"); }]])(
@@ -96,8 +103,9 @@ describe("the Android shell", () => {
     const rows = facts({ android: { version: "1.5.0", details } });
     expect(rows).toMatchObject({
       "Android app": "1.5.0 (build 1005000, release)", "Android package": "dev.moguri.android", Android: "17 (API 37)", WebView: "com.example.webview 140.0.1.2",
-      "Notification checks": "at once while the app is open, about every 10 minutes otherwise",
+      "Notification checks": "at once while the app is open, about every 10 minutes otherwise", "File picker": expect.stringMatching(/^not in this version/),
     });
+    expect(facts({ android: { version: "1.6.0", details: { ...details, fileChooser: true } } })["File picker"]).toBe("yes");
     expect(facts({ android: { version: "1.5.0", details: { ...details, versionCode: null, buildType: null, sdkInt: null, webView: null, backgroundCheckMinutes: null } } })).toMatchObject({
       "Android app": "1.5.0", Android: "17", WebView: "unknown", "Notification checks": "unknown",
     });

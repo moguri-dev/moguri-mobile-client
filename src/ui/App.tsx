@@ -49,7 +49,7 @@ function Connected({ origin, credential, onForget }: { origin: string; credentia
   useResume((paused) => { if (paused || client.getState().status !== "connected") client.open(); });
   const session = sessionId ? snapshot?.sessions.find((candidate) => candidate.id === sessionId) ?? null : null;
   const banner = <ConnectionBanner status={status} error={error} link={link} stale={snapshot !== null} onRetry={() => client.open()} />;
-  if (screen === "about") return <>{banner}<About status={status} error={error} link={link} onBack={() => setScreen("home")} /></>;
+  if (screen === "about") return <>{banner}<About status={status} error={error} link={link} snapshot={snapshot} onBack={() => setScreen("home")} /></>;
   if (snapshot && session) return <>{banner}<SessionScreen key={session.id} client={client} snapshot={snapshot} session={session} onOpenSession={setSessionId}
     onBack={() => setSessionId(session.kind === "side" ? session.parentSessionId ?? null : null)} /></>;
   if (snapshot && screen === "new") return <>{banner}<NewSession client={client} snapshot={snapshot} onBack={() => setScreen("home")} onCreated={(id) => { setScreen("home"); setSessionId(id); }} /></>;

@@ -8,6 +8,7 @@ export const REVOKED_CODES = new Set(["device_revoked", "device_unknown", "devic
 /** Refusals that trying again cannot fix: the phone app or Moguri on the computer has to be updated first. */
 const UPDATE_CODES = new Set(["protocol_incompatible", "protocol_mismatch"]);
 
+const REPLY_ONLY: ReadonlySet<string> = new Set(["draft.save", "attachment.image.add", "attachment.upload.add", "attachment.paste.add"]);
 const SNAPSHOT_TIMEOUT_MS = 45_000;
 const MIN_READ_GAP_MS = 250;
 const MAX_READ_GAP_MS = 10_000;
@@ -121,9 +122,12 @@ export class PhoneClient extends MoguriClient {
     this.reading?.abort();
     this.paced?.start();
   }
-  /** Resolves once a snapshot read after the reply, except for draft saves, whose callers need only the new revision. */
+  /**
+   * Resolves once a snapshot read after the reply. Draft saves and staged attachments resolve with the reply alone: their callers need
+   * only the new revision or the capture's ID, and a phone should not wait for a whole snapshot after every file.
+   */
   override async command(command: Command, id: string = crypto.randomUUID()): Promise<CommandResult> {
-    if (command.type === "draft.save") return this.commandReply(command, id);
+    if (REPLY_ONLY.has(command.type)) return this.commandReply(command, id);
     assertPhoneCommand(command);
     this.urgent++;
     return super.command(command, id).finally(() => { this.urgent--; });
@@ -193,7 +197,7 @@ export class PhoneClient extends MoguriClient {
       if (isRecord(snapshot) && typeof snapshot.protocolVersion === "number") this.setLink({ computerProtocol: snapshot.protocolVersion });
       return snapshot;
     } catch (error) {
-      // The SDK words a passed deadline for the desktop and promises a retry it does not make before the first snapshot; open() makes it.
+      // The SDK words a passed deadline for a client that retries inside connect(); here open() makes the retry and the banner says so.
       if (error instanceof ClientError) throw error.code === "request_timeout" ? new ClientError(error.code, "Your computer took too long to answer.") : error;
       // One lost read while the event stream is live is not an outage: keep the last snapshot and read again.
       const { status, snapshot } = this.getState();

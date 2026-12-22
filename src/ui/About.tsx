@@ -1,12 +1,13 @@
-import type { ClientState } from "@moguri-dev/sdk";
+import type { ClientState, Snapshot } from "@moguri-dev/sdk";
 import type { LinkState } from "../gateway/client.ts";
 import { androidAbout, androidApp, computerName } from "../gateway/computer.ts";
 import { aboutFacts, aboutText, protocolAdvice } from "./about.ts";
 import { CopyButton } from "./CopyButton.tsx";
 
 /** Which versions are in play, for checking an update and for bug reports. It needs no snapshot, so it also opens while offline. */
-export function About({ status, error, link, onBack }: { status: ClientState["status"]; error: string | null; link: LinkState; onBack: () => void }) {
-  const facts = aboutFacts({ computer: computerName().name, address: location.host, android: androidApp(), status, error, link, userAgent: navigator.userAgent });
+export function About({ status, error, link, snapshot, onBack }: { status: ClientState["status"]; error: string | null; link: LinkState; snapshot: Snapshot | null; onBack: () => void }) {
+  const facts = aboutFacts({ computer: computerName().name, address: location.host, android: androidApp(), status, error, link, userAgent: navigator.userAgent,
+    hostVersions: snapshot ? snapshot.hostVersions : null });
   const advice = protocolAdvice(link.computerProtocol), openAndroidAbout = androidAbout();
   return (
     <main className="about">

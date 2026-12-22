@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { refusalText } from "../gateway/refusals.ts";
 
 const PAUSE_MS = 15_000;
 
@@ -45,7 +46,7 @@ export function useAction(): { busy: boolean; error: string | null; run: (action
       return true;
     } catch (failure) {
       console.error("Phone action failed.", failure);
-      setError(failure instanceof Error ? failure.message : "The action failed. Nothing was resent.");
+      setError(refusalText(failure));
       return false;
     } finally {
       setBusy(false);
