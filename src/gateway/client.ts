@@ -132,6 +132,11 @@ export class PhoneClient extends MoguriClient {
     this.urgent++;
     return super.command(command, id).finally(() => { this.urgent--; });
   }
+  /** Reads a fresh snapshot at once, for a user action that was refused because what this phone showed was old. */
+  async refreshNow(): Promise<void> {
+    this.urgent++;
+    try { await this.refresh(); } finally { this.urgent--; }
+  }
   /** Resolves with the service's reply or committed receipt, without the snapshots that follow. Those can take far longer on a phone. */
   async commandReply(command: Command, id: string = crypto.randomUUID()): Promise<CommandResult> {
     assertPhoneCommand(command);

@@ -47,7 +47,7 @@ export function NewSession({ client, snapshot, onBack, onCreated }: { client: Ph
       {snapshot.projects.length > 1 && <input type="search" aria-label="Search projects" placeholder="Search projects" value={query} onChange={(event) => setQuery(event.target.value)} />}
       <ul className="list" aria-label="Where to start">
         <li><button className="option" disabled={busy} onClick={() => start(null)}>Free chat</button></li>
-        <li><button className="option" disabled={busy} onClick={() => start(null, "moguri")}>{ASK_MOGURI} <small>{ASK_MOGURI_INTRO} Runs on Local.</small></button></li>
+        {wordMatch(query, ASK_MOGURI) && <li><button className="option" disabled={busy} onClick={() => start(null, "moguri")}>{ASK_MOGURI} <small>{ASK_MOGURI_INTRO} Runs on Local.</small></button></li>}
         {projects.map((project) => (
           <li key={project.id}><button className="option" disabled={busy} onClick={() => start(project.id)}>{project.name}{!modelPicked && own.has(project.id) && <> <small>Its own default: {own.get(project.id)}</small></>}</button></li>
         ))}

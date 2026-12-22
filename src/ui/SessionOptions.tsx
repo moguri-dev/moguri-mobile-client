@@ -1,4 +1,4 @@
-import { BUDGET_WARNING, envLabel, kupoModes, type Controls, type Env, type KupoMode, type Session, type Snapshot, type ThinkingEffort } from "@moguri-dev/sdk";
+import { BUDGET_WARNING, ClientError, envLabel, kupoModes, type Controls, type Env, type KupoMode, type Session, type Snapshot, type ThinkingEffort } from "@moguri-dev/sdk";
 import { useState } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { budgetLabel, choicesFor, effortLabel, envChoices, losesModel, parseBudget, windowLabel, withBudget, withEffort, withEnv, withKupoMode, withModel, withWindow, type KupoRouting } from "./controls.ts";
@@ -51,7 +51,7 @@ export function OptionsSheet({ snapshot, controls, routing, kupoNote, busy, erro
     <Sheet label="Session options" onClose={onClose}>
       {locked && <p className="notice" role="status">{locked}</p>}
       <label>Model
-        <select value={choices.model?.id ?? ""} disabled={off} onChange={(event) => { const picked = choices.models.find((entry) => entry.id === event.target.value); if (picked) onChange(withModel(controls, picked)); }}>
+        <select aria-label="Model" value={choices.model?.id ?? ""} disabled={off} onChange={(event) => { const picked = choices.models.find((entry) => entry.id === event.target.value); if (picked) onChange(withModel(controls, picked)); }}>
           {!choices.model && <option value="">{controls.modelId ? `${modelName} (not available here)` : "Not selected"}</option>}
           {choices.models.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
         </select>
@@ -59,7 +59,7 @@ export function OptionsSheet({ snapshot, controls, routing, kupoNote, busy, erro
       {!choices.models.length && <p className="hint">Your computer offers no model for {envLabel(controls.env)}. Sign in to a provider or enable a model there.</p>}
       {choices.efforts.length > 0 ? (
         <label>Effort
-          <select value={effort && choices.efforts.includes(effort) ? effort : ""} disabled={off} onChange={(event) => onChange(withEffort(controls, (event.target.value || null) as ThinkingEffort | null))}>
+          <select aria-label="Effort" value={effort && choices.efforts.includes(effort) ? effort : ""} disabled={off} onChange={(event) => onChange(withEffort(controls, (event.target.value || null) as ThinkingEffort | null))}>
             <option value="">Model default</option>
             {choices.efforts.map((value) => <option key={value} value={value}>{effortLabel(value)}</option>)}
           </select>
@@ -67,7 +67,7 @@ export function OptionsSheet({ snapshot, controls, routing, kupoNote, busy, erro
       ) : <p className="fixed-option"><span>Effort</span> {effortName}</p>}
       {choices.kupo && choices.modes.length > 0 && (
         <label>Kupo routing
-          <select value={controls.kupoMode && choices.modes.includes(controls.kupoMode) ? controls.kupoMode : ""} disabled={off} onChange={(event) => { if (event.target.value) onChange(withKupoMode(controls, event.target.value as KupoMode)); }}>
+          <select aria-label="Kupo routing" value={controls.kupoMode && choices.modes.includes(controls.kupoMode) ? controls.kupoMode : ""} disabled={off} onChange={(event) => { if (event.target.value) onChange(withKupoMode(controls, event.target.value as KupoMode)); }}>
             {!(controls.kupoMode && choices.modes.includes(controls.kupoMode)) && <option value="">{controls.kupoMode ? `${kupoModes.find((mode) => mode.id === controls.kupoMode)?.name ?? controls.kupoMode} (not available now)` : "Not chosen"}</option>}
             {kupoModes.filter((mode) => choices.modes.includes(mode.id)).map((mode) => <option key={mode.id} value={mode.id}>{mode.name}</option>)}
           </select>
@@ -75,7 +75,7 @@ export function OptionsSheet({ snapshot, controls, routing, kupoNote, busy, erro
       )}
       {choices.windows.length > 0 && (
         <label>Context window
-          <select value={window && choices.windows.includes(window) ? String(window) : ""} disabled={off} onChange={(event) => onChange(withWindow(controls, event.target.value ? Number(event.target.value) : null))}>
+          <select aria-label="Context window" value={window && choices.windows.includes(window) ? String(window) : ""} disabled={off} onChange={(event) => onChange(withWindow(controls, event.target.value ? Number(event.target.value) : null))}>
             <option value="">Model default</option>
             {choices.windows.map((value) => <option key={value} value={value}>{windowLabel(value)}</option>)}
           </select>
@@ -83,7 +83,7 @@ export function OptionsSheet({ snapshot, controls, routing, kupoNote, busy, erro
       )}
       {choices.kupo && kupoNote && <p className="hint">{kupoNote}</p>}
       <label>Runs on
-        <select value={controls.env} disabled={off} onChange={(event) => { const picked = envs.find((entry) => entry.env === event.target.value); if (picked?.ready) chooseEnv(picked.env); }}>
+        <select aria-label="Runs on" value={controls.env} disabled={off} onChange={(event) => { const picked = envs.find((entry) => entry.env === event.target.value); if (picked?.ready) chooseEnv(picked.env); }}>
           {!envs.some((entry) => entry.env === controls.env) && <option value={controls.env}>{envLabel(controls.env)} (no longer allowed)</option>}
           {envs.map((entry) => <option key={entry.env} value={entry.env} disabled={!entry.ready}>{entry.ready ? entry.label : `${entry.label} (not ready: ${entry.reason})`}</option>)}
         </select>
@@ -106,7 +106,7 @@ function BudgetPicker({ budget, disabled, onChange }: { budget: Controls["budget
   return (
     <fieldset className="budget">
       <label>Budget
-        <select value={open ? "limited" : "unlimited"} disabled={disabled} onChange={(event) => {
+        <select aria-label="Budget" value={open ? "limited" : "unlimited"} disabled={disabled} onChange={(event) => {
           const wanted = event.target.value === "limited";
           setOpen(wanted); setError(null);
           if (!wanted && limited) onChange({ kind: "unlimited" });
@@ -117,8 +117,8 @@ function BudgetPicker({ budget, disabled, onChange }: { budget: Controls["budget
       </label>
       {open && <>
         <div className="pair-fields">
-          <label>Tokens<input inputMode="numeric" autoComplete="off" placeholder="No token limit" value={tokens} disabled={disabled} onChange={(event) => setTokens(event.target.value)} /></label>
-          <label>USD<input inputMode="decimal" autoComplete="off" placeholder="No USD limit" value={usd} disabled={disabled} onChange={(event) => setUsd(event.target.value)} /></label>
+          <label>Tokens<input aria-label="Token limit" inputMode="numeric" autoComplete="off" placeholder="No token limit" value={tokens} disabled={disabled} onChange={(event) => setTokens(event.target.value)} /></label>
+          <label>USD<input aria-label="USD limit" inputMode="decimal" autoComplete="off" placeholder="No USD limit" value={usd} disabled={disabled} onChange={(event) => setUsd(event.target.value)} /></label>
         </div>
         <div className="actions"><button type="button" disabled={disabled} onClick={set}>Set limit</button></div>
         {error && <p className="error" role="alert">{error}</p>}
@@ -144,12 +144,17 @@ export function SessionControls({ client, snapshot, session }: { client: PhoneCl
     return { options: report, modes };
   } : null);
   const change = (next: Controls) => void run(async () => {
+    const configure = (expectedRevision: number) => client.command({ type: "session.configure", sessionId: session.id, expectedRevision, controls: next });
     try {
-      await client.command({ type: "session.configure", sessionId: session.id, expectedRevision: session.revision, controls: next });
+      await configure(session.revision);
     } catch (failure) {
       // What the session runs with may have changed elsewhere; read it again so the pickers show it.
-      client.refresh().catch((refreshFailure: unknown) => console.error("Reading the session again after a refused change failed.", refreshFailure));
-      throw failure;
+      await client.refreshNow().catch((refreshFailure: unknown) => console.error("Reading the session again after a refused change failed.", refreshFailure));
+      const fresh = client.getState().snapshot?.sessions.find((entry) => entry.id === session.id);
+      // A newer revision with the very same options was another change, such as a saved draft: the choice still applies to what was on screen.
+      const unrelated = failure instanceof ClientError && failure.code === "revision_conflict" && fresh && fresh.revision !== session.revision && JSON.stringify(fresh.controls) === JSON.stringify(controls);
+      if (!unrelated) throw failure;
+      await configure(fresh.revision);
     }
   });
   const kupoNote = !kupo ? null : routing.loading ? "Reading what Kupo can use on your computer…" : routing.error ? `Kupo's choices could not be read: ${routing.error}`

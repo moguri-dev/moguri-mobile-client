@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { PHONE_UPLOAD_BODY_BYTES, PHONE_UPLOAD_COMMAND_TYPES, PROTOCOL_VERSION, type Command, type PhoneHostVersions, type PlatformQuery, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
+import { PHONE_UPLOAD_BODY_BYTES, PHONE_UPLOAD_COMMAND_TYPES, PROTOCOL_VERSION, type Command, type Controls, type PhoneHostVersions, type PlatformQuery, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
 import { assertPhoneCommand, assertPhoneQuery, PhoneScopeError } from "../../src/gateway/scope.ts";
 import { fakeAttachments } from "./attachments.ts";
 import { FIXTURE_HOST_VERSIONS, FIXTURE_PROFILE, fixtureSnapshot, REFERENCE_ROOT, session as fixtureSession } from "./fixtures.ts";
@@ -130,7 +130,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
           if (command.delivery === "queue" || command.held || busy && command.delivery === "auto") {
             return { draft, queueRevision: session.queueRevision + 1, queue: [...session.queue, { id: randomUUID(), text, attachments: sent, delivery: "queue" as const, ...(command.held ? { held: true } : {}) }] };
           }
-          const message = { id: randomUUID(), turnId: session.turnId ?? randomUUID(), role: "user" as const, text, timestamp: new Date().toISOString() };
+          const message = { id: randomUUID(), turnId: session.turnId ?? randomUUID(), role: "user" as const, text, timestamp: new Date().toISOString(), ...(sent.length ? { attachments: sent } : {}) };
           deliveries.push({ sessionId: session.id, text, attachments: sent.map((attachment) => attachment.path) });
           return { draft, messages: [...session.messages, message], status: "running", turnId: message.turnId };
         });
@@ -142,7 +142,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
           const item = session.queue.find((entry) => entry.id === command.messageId);
           if (!item) throw new GatewayError(404, "queue_item", "That queued prompt was already sent or removed.");
           return { queue: session.queue.filter((entry) => entry !== item), queueRevision: session.queueRevision + 1,
-            messages: [...session.messages, { id: item.id, turnId: session.turnId ?? randomUUID(), role: "user" as const, text: item.text, timestamp: new Date().toISOString() }] };
+            messages: [...session.messages, { id: item.id, turnId: session.turnId ?? randomUUID(), role: "user" as const, text: item.text, timestamp: new Date().toISOString(), ...(item.attachments.length ? { attachments: item.attachments } : {}) }] };
         });
         emit("queue.released", session, { actor, messageId: command.messageId }); return {};
       }
@@ -453,8 +453,8 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     holdDocuments: attachments.holdDocuments,
     /** Documents that are still being parsed. */
     parsingDocuments: attachments.parsing,
-    /** Changes a session on the computer without telling the phone, so the phone's next change is at an old revision. */
-    touchSession: (sessionId: string) => { updateSession(sessionId, () => ({})); },
+    /** Changes a session on the computer, optionally its options, without telling the phone, so the phone's next change is at an old revision. */
+    touchSession: (sessionId: string, controls: Partial<Controls> = {}) => { updateSession(sessionId, (session) => ({ controls: { ...session.controls, ...controls } })); },
     /** Takes a model away, like a provider that was disabled, without telling the phone. */
     withdrawModel: (modelId: string) => { snapshot = { ...snapshot, provider: { ...snapshot.provider, models: snapshot.provider.models.filter((model) => model.id !== modelId) } }; },
     /** A service that runs outside the desktop app has no bundled docs, so Ask Moguri cannot start. */

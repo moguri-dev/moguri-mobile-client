@@ -2,7 +2,7 @@ import type { Attachment } from "@moguri-dev/sdk";
 import { describe, expect, it } from "vitest";
 import { attachmentName, checkFile, checkRoom, encodeFile, formatBytes, longPaste, screenFiles } from "../src/gateway/files.ts";
 import { fitted } from "../src/gateway/pictures.ts";
-import { base64, longText, pngBytes } from "./support.ts";
+import { base64, longText, pngBytes } from "../scripts/fake-gateway/samples.ts";
 
 const MIB = 1024 * 1024;
 /** A file of a given size whose bytes are never allocated: the checks read the size, not the content. */

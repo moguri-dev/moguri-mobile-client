@@ -88,7 +88,7 @@ export function usePicking(attach: (data: Promise<string>, name: string) => Prom
 export function PickingNotes({ refused, notes }: Pick<Picking, "refused" | "notes">) {
   return (
     <>
-      {refused.length > 0 && <ul className="error plain" role="alert" aria-label="Not attached">{refused.map((reason) => <li key={reason}>{reason}</li>)}</ul>}
+      {refused.length > 0 && <div role="alert"><ul className="error plain" aria-label="Not attached">{refused.map((reason) => <li key={reason}>{reason}</li>)}</ul></div>}
       {notes.map((note) => <p key={note} className="hint" role="status">{note}</p>)}
     </>
   );

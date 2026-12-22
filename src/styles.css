@@ -188,7 +188,7 @@ article .button { margin-top: 8px; }
 .sheet { overflow-y: auto; overscroll-behavior: contain; }
 .sheet :is(select, input) { min-height: 44px; }
 .sheet label { margin-bottom: 4px; }
-.sheet-body > :is(p, fieldset) { margin: 0; }
+.sheet-body > :is(p, fieldset) { margin: 0; } .sheet-body > .fixed-option { margin-bottom: 4px; }
 .fixed-option { display: grid; gap: 6px; color: var(--muted); } .fixed-option span { color: var(--text); }
 .budget { display: grid; gap: 8px; } .budget .actions, .budget p { margin: 0; }
 .pair-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; } .pair-fields label { margin: 0; }

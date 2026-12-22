@@ -31,7 +31,8 @@ test("shows which versions are in play and copies them for a bug report", async 
   await expect(fact("Computer")).toHaveText("127.0.0.1");
   await expect(fact("Address")).toHaveText(host);
   await expect(fact("Computer's protocol")).toHaveText(String(PROTOCOL_VERSION));
-  await expect(fact("Computer's Moguri")).toContainText("unknown");
+  await expect(fact("Computer's Moguri app")).toHaveText("0.36.0");
+  await expect(fact("Computer's Moguri SDK")).toHaveText("0.36.0");
   await expect(fact("Connection")).toHaveText("Connected");
   await expect(versions.getByText("Android app")).toHaveCount(0);
   await expect(page.getByRole("status")).toHaveCount(0);
@@ -44,6 +45,18 @@ test("shows which versions are in play and copies them for a bug report", async 
   expect(copied.split("\n")).toHaveLength(await versions.locator("dt").count());
   await page.getByRole("button", { name: "Back to list" }).click();
   await expect(page.getByRole("tab", { name: /Inbox/ })).toBeVisible();
+});
+
+test("says so when the computer runs the service without the desktop app, or is too old to say", async ({ page }) => {
+  gateway.reportVersions({ sdk: "0.36.1", app: null });
+  const { versions, fact } = await openAbout(page);
+  await expect(fact("Computer's Moguri app")).toHaveText("not the desktop app (the service runs on its own)");
+  await expect(fact("Computer's Moguri SDK")).toHaveText("0.36.1");
+  gateway.reportVersions(null);
+  await page.reload();
+  await page.getByRole("button", { name: "About" }).click();
+  await expect(fact("Computer's Moguri")).toHaveText("unknown (this Moguri is too old to report it)");
+  await expect(versions.getByText("Computer's Moguri SDK")).toHaveCount(0);
 });
 
 test.describe("in the Android shell", () => {

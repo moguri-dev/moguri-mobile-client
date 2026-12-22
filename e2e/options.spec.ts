@@ -36,9 +36,9 @@ test("shows the model, effort and Env a session runs with, in the composer and i
 
 test("shows what the computer's defaults resolve to before starting a session, and the new session has them", async ({ page }) => {
   await page.getByRole("button", { name: "New session" }).click();
-  await expect(await options(page, "Defaults on your computer", ["Model", "Effort"])).toHaveText(["Fixture Model", "Medium"]);
+  await expect(await options(page, "Defaults on your computer", ["Model", "Effort", "Runs on"])).toHaveText(["Fixture Model", "Medium", "Local"]);
   const places = page.getByRole("list", { name: "Where to start" });
-  await expect(places.getByRole("button")).toHaveText(["Free chat", /^garden-notes\s*Its own default: Fixture Small, effort: Provider controlled$/, "sample-project"]);
+  await expect(places.getByRole("button")).toHaveText(["Free chat", /^Ask Moguri/, /^garden-notes\s*Its own default: Fixture Small, effort: Provider controlled$/, "sample-project"]);
   await shot(page, "new-session-defaults");
   await places.getByRole("button", { name: "Free chat" }).click();
   await expect(await options(page, "Session options", SESSION)).toHaveText(["Fixture Model", "Medium", "Local"]);

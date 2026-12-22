@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PhoneClient } from "../src/gateway/client.ts";
 import { sendPrompt } from "../src/gateway/send.ts";
 import type { FakeGateway } from "../scripts/fake-gateway/server.ts";
-import { base64, connectedPhone, longText, pngBytes, waitFor } from "./support.ts";
+import { base64, longText, pngBytes } from "../scripts/fake-gateway/samples.ts";
+import { connectedPhone, waitFor } from "./support.ts";
 
 describe("attachments by content through the gateway", () => {
   let gateway: FakeGateway, client: PhoneClient, close: () => Promise<void>, editor: DraftEditor;
