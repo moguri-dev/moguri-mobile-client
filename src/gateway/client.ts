@@ -42,7 +42,6 @@ export function gatewayConnection(origin: string, credential: DeviceCredential):
 /** The shared SDK client, limited to the phone's command scope before any request leaves the device. */
 export class PhoneClient extends MoguriClient {
   private revokedListener: ((message: string, code: string) => void) | null = null;
-  private probed = false;
   private urgent = 0;
   private missedReads = 0;
   private nextRead = 0;
@@ -57,13 +56,14 @@ export class PhoneClient extends MoguriClient {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   constructor(origin: string, credential: DeviceCredential) {
     super(gatewayConnection(origin, credential), undefined, credential.profileId);
-    let shown: Snapshot | null = null;
+    let shown: Snapshot | null = null, before: string | null = null;
     this.subscribe(() => {
       const { status, snapshot } = this.getState();
       if (snapshot && snapshot !== shown) { shown = snapshot; this.setLink({ snapshotAt: Date.now(), computerProtocol: snapshot.protocolVersion }); }
-      // A refused event socket only says "close 1008"; one snapshot read per drop tells revocation apart from a sleeping host.
-      if (status === "connected") this.probed = false;
-      else if (status === "disconnected" && !this.probed) { this.probed = true; void this.refresh(); }
+      if (status === before) return;
+      before = status;
+      // A refused event socket only says "close 1008"; one snapshot read per closed socket tells revocation apart from a sleeping host.
+      if (status === "disconnected") void this.refresh();
     });
   }
   onRevoked(listener: (message: string, code: string) => void): void { this.revokedListener = listener; }

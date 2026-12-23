@@ -92,6 +92,31 @@ describe("a phone that cannot reach its computer", () => {
     await waitFor(() => client.getState().status === "connected" && client.getState().snapshot?.seq === gateway.snapshot().seq, "the fresh snapshot");
   });
 
+  it("says the phone was unpaired when that happens between the first read and the event stream", async () => {
+    const refused: string[] = [];
+    client.onRevoked((_message, code) => refused.push(code));
+    let revoked = false;
+    client.subscribe(() => { if (!revoked && client.getState().snapshot) { revoked = true; gateway.revoke(credential.deviceId); } });
+    client.open();
+    await waitFor(() => refused.length > 0, "the refusal");
+    expect(refused).toEqual(["device_revoked"]);
+    expect(client.getLink()).toMatchObject({ attempting: false, retrying: false });
+  });
+
+  it("says the phone was unpaired when that happens while the computer sleeps", async () => {
+    const refused: string[] = [];
+    client.onRevoked((_message, code) => refused.push(code));
+    client.open();
+    await waitFor(() => client.getState().status === "connected", "the connection");
+    const wake = gateway.sleep();
+    await waitFor(offline, "the drop to show");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    gateway.revoke(credential.deviceId);
+    wake();
+    await waitFor(() => refused.length > 0, "the refusal");
+    expect(refused).toEqual(["device_revoked"]);
+  });
+
   it("stops trying once disconnected", async () => {
     const wake = gateway.sleep();
     client.open();
