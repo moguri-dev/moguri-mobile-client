@@ -477,6 +477,8 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     close: () => new Promise<void>((resolve, reject) => {
       asleep?.resolve();
       for (const socket of sockets.keys()) socket.terminate();
+      // Also the ones that have not authenticated yet, or the server waits for them.
+      for (const socket of wss.clients) socket.terminate();
       wss.close();
       server.closeAllConnections();
       server.close((error) => error ? reject(error) : resolve());

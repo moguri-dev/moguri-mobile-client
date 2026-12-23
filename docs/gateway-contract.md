@@ -6,12 +6,12 @@ The mobile client talks only to Moguri's **phone gateway**, never to the main se
 
 ```
 phone (PWA) ──HTTPS──▶ Tailscale Serve (https://<device>.<tailnet>.ts.net)
-                         └─▶ 127.0.0.1:47821 (default)  phone gateway (off by default)
+                         └─▶ 127.0.0.1:47831 (default)  phone gateway (off by default)
                                 └─▶ local Moguri service (same SDK command path, same event stream)
 ```
 
 - The gateway serves the built PWA at `/` and the API under `/phone/v1/`. One origin keeps the device credential same-origin.
-- It listens on `127.0.0.1` only. Moguri never enables Tailscale Funnel or any public exposure; the user runs the command Moguri shows (in the desktop app under **Settings → Integrations → Phone**, in the TUI with `/phone status`), for example `tailscale serve --bg --https=443 http://127.0.0.1:47821`.
+- It listens on `127.0.0.1` only. Moguri never enables Tailscale Funnel or any public exposure; the user runs the command Moguri shows (in the desktop app under **Settings → Integrations → Phone**, in the TUI with `/phone status`), for example `tailscale serve --bg --https=443 http://127.0.0.1:47831`.
 - Settings (on/off, port, allowed Tailscale logins) are root-owned; each pairing code and device is bound to the profile that issued it.
 
 ## Authentication
@@ -49,8 +49,9 @@ Errors use the service's shape: `{ "error": { "code": "...", "message": "..." } 
 
 | Code | Status | Meaning for the client |
 | --- | --- | --- |
-| `device_unknown`, `device_revoked` | 401 | Credential is dead. Forget it and show pairing again. |
-| `device_profile`, `device_identity` | 403 | Token belongs to another profile or Tailscale user. Forget it. |
+| `device_revoked` | 401 | The phone was unpaired. Forget the credential and show pairing again. |
+| `device_unknown` | 401 | This Moguri does not know the credential; another one may answer at the address. Keep it, show pairing and offer to try again. |
+| `device_profile`, `device_identity` | 403 | Token belongs to another profile or Tailscale user. Keep it, show pairing and offer to try again. |
 | `identity_not_allowed`, `origin_denied` | 403 | Not reached through Serve by an allowed login. Keep the credential; show the error. |
 | `protocol_mismatch` | 409 | Update the phone app or Moguri. |
 | `pairing_code`, `pairing_expired` | 403 | Ask for a new code. |

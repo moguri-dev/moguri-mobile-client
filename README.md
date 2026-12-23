@@ -30,14 +30,14 @@ What a paired phone can and cannot do: [docs/threat-model.md](docs/threat-model.
 
 ## Setup
 
-You need [Tailscale](https://tailscale.com) on the computer running Moguri and on the phone, both logged in to the same tailnet, with MagicDNS and HTTPS certificates on. The gateway listens on `127.0.0.1:47821` by default; Moguri never runs `tailscale serve` for you and never uses Funnel.
+You need [Tailscale](https://tailscale.com) on the computer running Moguri and on the phone, both logged in to the same tailnet, with MagicDNS and HTTPS certificates on. The gateway listens on `127.0.0.1:47831` by default; Moguri never runs `tailscale serve` for you and never uses Funnel.
 
 ### Desktop app
 
 1. Open **Settings → Integrations → Phone**.
 2. Under **Allowed Tailscale logins**, add your login (for example `you@example.com`) and click **Add**.
 3. Tick **Let paired phones reach Moguri**.
-4. Under **Expose it on your tailnet**, copy the command and run it once in Terminal, for example `tailscale serve --bg --https=443 http://127.0.0.1:47821`.
+4. Under **Expose it on your tailnet**, copy the command and run it once in Terminal, for example `tailscale serve --bg --https=443 http://127.0.0.1:47831`.
 5. Click **Pair a phone**. It shows a code that works once, for five minutes.
 6. On the phone, open `https://<computer>.<tailnet>.ts.net` (`tailscale serve status` shows it), type the code, then Add to Home Screen.
 
@@ -46,7 +46,7 @@ You need [Tailscale](https://tailscale.com) on the computer running Moguri and o
 ### TUI
 
 1. Allow your login and turn the gateway on: `/phone allow you@example.com`, then `/phone on`.
-2. Run `/phone status` and run the `tailscale serve` command it shows once in a shell, for example `tailscale serve --bg --https=443 http://127.0.0.1:47821`.
+2. Run `/phone status` and run the `tailscale serve` command it shows once in a shell, for example `tailscale serve --bg --https=443 http://127.0.0.1:47831`.
 3. Run `/phone pair`. It prints a code that works once, for five minutes.
 4. On the phone, open `https://<computer>.<tailnet>.ts.net`, type the code, then Add to Home Screen.
 

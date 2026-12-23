@@ -3,7 +3,7 @@ import type { DeviceCredential } from "./credential.ts";
 import { GATEWAY_PREFIX } from "./pairing.ts";
 import { assertPhoneCommand, assertPhoneQuery } from "./scope.ts";
 
-/** Gateway error codes that mean this device credential will never work again. */
+/** Gateway error codes that refuse this device credential. Only `device_revoked` is final: the others also come from another Moguri behind the address or another Tailscale user on the phone. */
 export const REVOKED_CODES = new Set(["device_revoked", "device_unknown", "device_profile", "device_identity"]);
 /** Refusals that trying again cannot fix: the phone app or Moguri on the computer has to be updated first. */
 const UPDATE_CODES = new Set(["protocol_incompatible", "protocol_mismatch"]);
@@ -41,7 +41,7 @@ export function gatewayConnection(origin: string, credential: DeviceCredential):
 
 /** The shared SDK client, limited to the phone's command scope before any request leaves the device. */
 export class PhoneClient extends MoguriClient {
-  private revokedListener: ((message: string) => void) | null = null;
+  private revokedListener: ((message: string, code: string) => void) | null = null;
   private probed = false;
   private urgent = 0;
   private missedReads = 0;
@@ -66,7 +66,7 @@ export class PhoneClient extends MoguriClient {
       else if (status === "disconnected" && !this.probed) { this.probed = true; void this.refresh(); }
     });
   }
-  onRevoked(listener: (message: string) => void): void { this.revokedListener = listener; }
+  onRevoked(listener: (message: string, code: string) => void): void { this.revokedListener = listener; }
   subscribeLink = (listener: () => void): (() => void) => { this.linkListeners.add(listener); return () => { this.linkListeners.delete(listener); }; };
   getLink = (): LinkState => this.link;
   private setLink(change: Partial<LinkState>): void {
@@ -232,7 +232,7 @@ export class PhoneClient extends MoguriClient {
     } catch (error) {
       if (error instanceof ClientError && REVOKED_CODES.has(error.code)) {
         this.disconnect();
-        this.revokedListener?.(error.message);
+        this.revokedListener?.(error.message, error.code);
       }
       throw error;
     }
