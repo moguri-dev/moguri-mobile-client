@@ -1,6 +1,6 @@
 {
   "name": "@moguri-dev/mobile-client",
-  "version": "0.4.0",
+  "version": "0.36.0",
   "license": "MIT",
   "description": "Moguri mobile web client (PWA) for steering sessions from a phone through the scoped phone gateway. Ships the built static client in dist/.",
   "repository": {
