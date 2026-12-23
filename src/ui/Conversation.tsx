@@ -1,31 +1,44 @@
-import { sentPromptText, type PublicMessage } from "@moguri-dev/sdk";
+import { sentPromptText, type PublicMessage, type Session, type Snapshot } from "@moguri-dev/sdk";
 import { useState } from "react";
+import { attachmentName } from "../gateway/files.ts";
 import { CopyButton } from "./CopyButton.tsx";
-import { conversationItems, toolSummary } from "./model.ts";
+import { conversationItems, decisionTime, kupoDecisions, modelName, toolSummary, type KupoDecision } from "./model.ts";
 import { RichText } from "./RichText.tsx";
 
 const PAGE = 60;
 const MAX_OUTPUT = 4000;
 
-export function Conversation({ messages }: { messages: readonly PublicMessage[] }) {
+export function Conversation({ snapshot, session }: { snapshot: Pick<Snapshot, "provider" | "routings">; session: Pick<Session, "id" | "turnId" | "messages"> }) {
   const [limit, setLimit] = useState(PAGE);
-  const items = conversationItems(messages);
+  const items = conversationItems(session.messages, kupoDecisions(snapshot, session));
   return (
     <>
       {items.length > limit && <button className="link" onClick={() => setLimit(limit + PAGE)}>Show earlier messages</button>}
       <ol className="messages" aria-label="Conversation">
         {items.slice(-limit).map((item) => {
           if (item.kind === "tools") return <ToolSteps key={item.id} steps={item.steps} />;
+          if (item.kind === "decision") return <Decision key={item.id} decision={item.decision} model={modelName(snapshot, item.decision.modelId)} />;
           const { message } = item, text = message.role === "user" ? sentPromptText(message) : message.text;
           return (
             <li key={message.id} className={`message ${message.role}`}>
               <RichText text={text} />
+              {message.attachments && message.attachments.length > 0 && <p className="sent-attachments">Attached: {message.attachments.map(attachmentName).join(", ")}</p>}
               <div className="message-actions"><CopyButton className="link" text={text} label={message.role === "user" ? "Copy prompt" : "Copy message"} /></div>
             </li>
           );
         })}
       </ol>
     </>
+  );
+}
+
+/** Which model decided how Kupo answered a turn, how long that took, and the computer's own warnings about it. */
+function Decision({ decision, model }: { decision: KupoDecision; model: string }) {
+  return (
+    <li className="decision">
+      <p className="hint">Kupo decided with {model} ({decision.location}) in {decisionTime(decision.latencyMs)}</p>
+      {decision.warnings.map((warning) => <p key={warning.code} className="notice">{warning.message}</p>)}
+    </li>
   );
 }
 

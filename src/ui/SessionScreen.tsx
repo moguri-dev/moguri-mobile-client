@@ -1,17 +1,20 @@
-import { DraftEditor, sessionIndicator, sessionTitle, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { isAskMoguriSession, isRepositoryCreationCall, sessionIndicator, sessionTitle, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
-import { sendPrompt } from "../gateway/send.ts";
 import { AgentCommands } from "./AgentCommands.tsx";
+import { ASK_MOGURI_INTRO, ASK_MOGURI_STARTERS } from "./ask-moguri.ts";
+import { Composer, type Fill } from "./Composer.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { useAction } from "./hooks.ts";
-import { describeTool, isBusy, openQuestions, projectName } from "./model.ts";
+import { describeTool, isBusy, kupoDecisions, openQuestions, sessionPlace } from "./model.ts";
+import { Options } from "./Options.tsx";
 import { CodeChange, WorkItem } from "./panes/GithubPanes.tsx";
 import { SideChat } from "./panes/SideChat.tsx";
 import { Files, Insights, Plan } from "./panes/WorkspacePanes.tsx";
 import { Queue } from "./Queue.tsx";
 import { RichText } from "./RichText.tsx";
 import { SessionName } from "./SessionName.tsx";
+import { optionRows, SessionControls } from "./SessionOptions.tsx";
 import { Tabs } from "./Tabs.tsx";
 import { Terminal } from "./Terminal.tsx";
 
@@ -33,7 +36,16 @@ export function SessionScreen({ client, snapshot, session, onBack, onOpenSession
   const end = useRef<HTMLDivElement>(null);
   const questions = openQuestions(snapshot, session.id);
   const [view, setView] = useState<View>("chat"), views = sessionViews(session);
-  useEffect(() => { if (view === "chat") end.current?.scrollIntoView?.({ block: "end" }); }, [view, session.messages.length]);
+  const [fill, setFill] = useState<Fill | null>(null), writable = !session.readOnly && session.status !== "archived";
+  // A Kupo turn's decision and its warnings are added below the last message when the turn ends.
+  const decisions = kupoDecisions(snapshot, session).size;
+  useEffect(() => {
+    const last = end.current;
+    if (view !== "chat" || !last) return;
+    // The composer sticks to the bottom of the screen and would cover the end of the conversation.
+    last.style.scrollMarginBottom = `${last.parentElement?.querySelector<HTMLElement>(".composer")?.offsetHeight ?? 0}px`;
+    last.scrollIntoView?.({ block: "end" });
+  }, [view, session.messages.length, decisions]);
   useLayoutEffect(() => { if (view !== "chat") document.documentElement.scrollTop = 0; }, [view]);
   const pane = { client, session, snapshot, onOpenSession };
   return (
@@ -42,7 +54,7 @@ export function SessionScreen({ client, snapshot, session, onBack, onOpenSession
         <header className="bar">
           <button className="link" onClick={onBack} aria-label="Back to list">‹ Back</button>
           <div className="heading">
-            <h1><SessionName project={projectName(snapshot, session)} title={sessionTitle(session)} /></h1>
+            <h1><SessionName project={sessionPlace(snapshot, session)} title={sessionTitle(session)} /></h1>
             <p className="status">{indicator.label}</p>
           </div>
           {isBusy(session) && (
@@ -63,30 +75,50 @@ export function SessionScreen({ client, snapshot, session, onBack, onOpenSession
       {view === "side" && <SideChat {...pane} />}
       {view === "insights" && <Insights session={session} snapshot={snapshot} />}
       {view === "chat" && <>
-        <Conversation messages={session.messages} />
+        {isAskMoguriSession(session) && !session.messages.length && <AskMoguriIntro onChoose={writable ? (text) => setFill({ text }) : null} />}
+        <Conversation snapshot={snapshot} session={session} />
         <div ref={end} />
         {session.pendingApproval && <ApprovalCard client={client} session={session} approval={session.pendingApproval} />}
         {questions.length > 0 && <Questions client={client} questions={questions} />}
         <Queue client={client} session={session} />
-        {session.readOnly || session.status === "archived" ? <p className="hint">This session is read-only.</p> : <Composer client={client} session={session} />}
+        {writable ? <Composer client={client} session={session} fill={fill} options={<SessionControls client={client} snapshot={snapshot} session={session} />} />
+          : <><Options label="Session options" rows={optionRows(snapshot, session.controls)} /><p className="hint">This session is read-only.</p></>}
       </>}
     </main>
   );
 }
 
-function ApprovalCard({ client, session, approval }: { client: PhoneClient; session: Session; approval: NonNullable<Session["pendingApproval"]> }) {
+/** What an empty Ask Moguri chat is for, in the desktop's words. A starter only fills the composer; the user edits and sends it. */
+function AskMoguriIntro({ onChoose }: { onChoose: ((prompt: string) => void) | null }) {
+  return (
+    <section className="ask-moguri" aria-label="Ask Moguri">
+      <h2>Ask Moguri anything</h2>
+      <p>{ASK_MOGURI_INTRO}{onChoose ? " Pick a starter to draft a prompt." : ""}</p>
+      {onChoose && ASK_MOGURI_STARTERS.map((group) => (
+        <div key={group.title} role="group" aria-label={group.title}>
+          <h3>{group.title}</h3>
+          <div className="starters">{group.starters.map((starter) => <button key={starter.label} type="button" onClick={() => onChoose(starter.prompt)}>{starter.label}</button>)}</div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+export function ApprovalCard({ client, session, approval }: { client: PhoneClient; session: Session; approval: NonNullable<Session["pendingApproval"]> }) {
   const { busy, error, run } = useAction();
   const respond = (allow: boolean) => void run(() => client.command({ type: "approval.respond", sessionId: session.id, approvalId: approval.id, allow }));
+  const denyOnly = isRepositoryCreationCall(approval.call);
   return (
     <section className="card attention" aria-label="Approval needed">
       <h2>Allow {approval.call.name}?</h2>
       <pre>{describeTool(approval.call)}</pre>
       {approval.recommendation && <p className="hint">Advice (not a decision): {approval.recommendation}</p>}
       <div className="actions">
-        <button className="primary" disabled={busy} onClick={() => respond(true)}>Allow once</button>
+        {!denyOnly && <button className="primary" disabled={busy} onClick={() => respond(true)}>Allow once</button>}
         <button disabled={busy} onClick={() => respond(false)}>Deny</button>
       </div>
-      <p className="hint">Saving a lasting permission rule is only possible on your computer.</p>
+      <p className="hint">{denyOnly ? "Creating a repository can only be approved on your computer. You can deny it here."
+        : "Saving a lasting permission rule is only possible on your computer."}</p>
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );
@@ -139,40 +171,6 @@ function Questions({ client, questions }: { client: PhoneClient; questions: User
       })}
       <button className="primary" disabled={busy || !ready} onClick={submit}>{group.length > 1 ? "Send answers" : "Send answer"}</button>
       {error && <p className="error" role="alert">{error}</p>}
-    </section>
-  );
-}
-
-function Composer({ client, session }: { client: PhoneClient; session: Session }) {
-  // One editor per session; the SDK editor guards concurrent desktop edits and never resends an unconfirmed prompt.
-  const editor = useMemo(() => new DraftEditor(client, session.id, session.draft), [client, session.id]);
-  useEffect(() => () => {
-    // Leaving within the autosave delay would otherwise drop the last words typed.
-    editor.flush().catch((failure: unknown) => console.error("The draft could not be saved while leaving the session.", failure));
-    editor.dispose();
-  }, [editor]);
-  useEffect(() => { editor.receive(session.draft); }, [editor, session.draft]);
-  const state = useSyncExternalStore(editor.subscribe, editor.getState);
-  const { busy, error, run } = useAction();
-  const busySession = isBusy(session);
-  const send = (delivery: "auto" | "steer" | "queue") => void run(() => sendPrompt(client, editor, delivery));
-  const empty = !state.text.trim();
-  return (
-    <section className="composer" aria-label="Composer">
-      <textarea value={state.text} onChange={(event) => editor.edit(event.target.value)} placeholder={busySession ? "Steer or queue a prompt" : "Message Moguri"} rows={3} aria-label="Prompt" />
-      <div className="actions">
-        {busySession ? (
-          <>
-            <button className="primary" disabled={busy || empty} onClick={() => send("steer")}>Steer</button>
-            <button disabled={busy || empty} onClick={() => send("queue")}>Queue</button>
-          </>
-        ) : <button className="primary" disabled={busy || empty} onClick={() => send("auto")}>Send</button>}
-      </div>
-      {busy && <p className="hint" role="status">Sending…</p>}
-      {state.conflict && (
-        <p className="error" role="alert">{state.error} <button className="link" onClick={() => editor.reload()}>Use theirs</button> <button className="link" onClick={() => void editor.keepMine()}>Keep mine</button></p>
-      )}
-      {!state.conflict && (error ?? state.error) && <p className="error" role="alert">{error ?? state.error}</p>}
     </section>
   );
 }

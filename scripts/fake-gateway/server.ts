@@ -4,10 +4,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { PROTOCOL_VERSION, type Command, type PlatformQuery, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
+import { PHONE_UPLOAD_BODY_BYTES, PHONE_UPLOAD_COMMAND_TYPES, PROTOCOL_VERSION, type Command, type Controls, type PhoneHostVersions, type PlatformQuery, type RoutingTurn, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
 import { assertPhoneCommand, assertPhoneQuery, PhoneScopeError } from "../../src/gateway/scope.ts";
-import { FIXTURE_PROFILE, fixtureSnapshot, session as fixtureSession } from "./fixtures.ts";
-import { fakePanes, PaneError } from "./panes.ts";
+import { fakeAttachments } from "./attachments.ts";
+import { FIXTURE_HOST_VERSIONS, FIXTURE_PROFILE, fixtureSnapshot, REFERENCE_ROOT, session as fixtureSession } from "./fixtures.ts";
+import { configuredControls, routingRead, startingControls } from "./options.ts";
+import { GatewayError } from "./errors.ts";
+import { fakePanes } from "./panes.ts";
 
 /**
  * A fake phone gateway that speaks the contract in docs/gateway-contract.md against generated fixtures.
@@ -19,8 +22,6 @@ export interface CommandRecord { id: string; deviceId: string; command: Command 
 
 /** A generated P-256 public point (65 bytes, base64url). It signs nothing. */
 const FIXTURE_PUSH_KEY = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString("base64url");
-
-class GatewayError extends Error { constructor(readonly status: number, readonly code: string, message: string) { super(message); } }
 
 const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json" };
 
@@ -40,15 +41,26 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     { id: "activity-2", subject: "npm test -- fixtures", status: "completed", output: "fixture suite: 3 passed\n" },
     { id: "activity-1", subject: "wc -l README.md", status: "completed", output: "12 README.md\n" },
   ];
+  /** Prompts that started a turn, with the names of what they carried. Queued ones are in the snapshot. */
+  const deliveries: { sessionId: string; text: string; attachments: string[] }[] = [];
   let snapshotReads = 0, droppedSnapshots = 0, droppedReplies = 0, pendingReceipts = 0, snapshotGate: Promise<void> = Promise.resolve();
+  let asleep: PromiseWithResolvers<void> | null = null, identityDenied = false, protocol = PROTOCOL_VERSION;
+  let hostVersions: PhoneHostVersions | null = FIXTURE_HOST_VERSIONS, referenceBundled = true;
+  // Only the snapshot a phone reads carries the computer's versions; the service's own snapshot has no such field.
+  const current = (): Snapshot => ({ ...snapshot, protocolVersion: protocol, ...(hostVersions ? { hostVersions } : {}) });
+  const BODY_BYTES = 1024 * 1024;
+  const allowIdentity = () => {
+    if (identityDenied) throw new GatewayError(403, "identity_not_allowed", "This Tailscale user may not use Moguri's phone gateway. Add the login in Settings → Integrations → Phone.");
+  };
 
   const send = (response: ServerResponse, status: number, body: unknown) => {
     response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     response.end(JSON.stringify(body));
   };
-  const readJson = async (request: IncomingMessage): Promise<unknown> => {
+  const bodyLimit = (limit: number) => new GatewayError(413, "body_limit", `Request body exceeds ${Math.round(limit / (1024 * 1024))} MiB.`);
+  const readJson = async (request: IncomingMessage, limit = BODY_BYTES): Promise<unknown> => {
     let raw = "";
-    for await (const chunk of request) { raw += chunk; if (raw.length > 256 * 1024) throw new GatewayError(413, "too_large", "Request body too large."); }
+    for await (const chunk of request) { raw += chunk; if (raw.length > limit) throw bodyLimit(limit); }
     try { return raw ? JSON.parse(raw) : null; } catch { throw new GatewayError(400, "invalid_json", "Request body is not JSON."); }
   };
   const authenticate = (token: string | undefined, profileId: string | undefined): Device => {
@@ -80,34 +92,46 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   const note = (text: string) => ({ id: randomUUID(), turnId: "phone", role: "notice" as const, text, timestamp: new Date().toISOString() });
 
   const panes = fakePanes(updateSession);
+  const sessionById = (id: string): Session => {
+    const found = snapshot.sessions.find((session) => session.id === id);
+    if (!found) throw new GatewayError(404, "session_not_found", "That session no longer exists.");
+    return found;
+  };
+  const attachments = fakeAttachments(sessionById);
   const startSession = (title: string, change: Partial<Session>) => {
     const now = new Date().toISOString(), session = fixtureSession(randomUUID(), title, { createdAt: now, updatedAt: now, ...change });
     snapshot = { ...snapshot, sessions: [...snapshot.sessions, session] };
     return session;
   };
 
-  const apply = (device: Device, command: Command): unknown => {
+  const apply = async (device: Device, command: Command): Promise<unknown> => {
     const actor = { kind: "user", via: "phone", deviceId: device.id };
     switch (command.type) {
       case "session.create": {
         const projectId = command.projectId ?? null;
         if (projectId && !snapshot.projects.some((project) => project.id === projectId)) throw new GatewayError(404, "project_not_found", "That project no longer exists.");
-        const session = startSession("New session", { projectId, titleSource: "factory" });
+        // Every choice is checked before the session exists: a refused one creates nothing.
+        const { controls, defaults } = startingControls(snapshot, projectId, command.overrides);
+        if (command.reference && !referenceBundled) throw new GatewayError(409, "moguri_reference_missing", "This build has no bundled Moguri docs and code, so ask Moguri can't start. Use a packaged app or set MOGURI_REFERENCE_DIR.");
+        if (command.reference && controls.env !== "Local") throw new GatewayError(409, "moguri_reference_env", "Ask Moguri reads the Moguri docs and code on this machine, so it needs the Local environment. Choose Local in the chat defaults.");
+        const session = startSession("New session", { projectId, titleSource: "factory", controls, defaults, ...(command.reference ? { homeRoot: { root: REFERENCE_ROOT, device: "1", inode: "1" } } : {}) });
         emit("session.created", session, { actor }); return { id: session.id };
       }
       case "draft.save": {
-        const session = updateSession(command.sessionId, (session) => { expect(session.draft.revision, command.expectedRevision); return { draft: { revision: session.draft.revision + 1, text: command.text, attachments: command.attachments } }; });
+        const session = updateSession(command.sessionId, (session) => { expect(session.draft.revision, command.expectedRevision); return { draft: { revision: session.draft.revision + 1, text: command.text, attachments: attachments.keep(session, undefined, command.attachments) } }; });
         emit("draft.saved", session, { actor }); return { revision: session.draft.revision };
       }
       case "message.send": {
         const session = updateSession(command.sessionId, (session) => {
           expect(session.draft.revision, command.expectedRevision);
-          const text = session.draft.text, draft = { revision: session.draft.revision + 1, text: "", attachments: [] };
+          attachments.assertSendable(session.id);
+          const text = session.draft.text, sent = session.draft.attachments, draft = { revision: session.draft.revision + 1, text: "", attachments: [] };
           const busy = session.turnId !== null;
           if (command.delivery === "queue" || command.held || busy && command.delivery === "auto") {
-            return { draft, queueRevision: session.queueRevision + 1, queue: [...session.queue, { id: randomUUID(), text, attachments: [], delivery: "queue" as const, ...(command.held ? { held: true } : {}) }] };
+            return { draft, queueRevision: session.queueRevision + 1, queue: [...session.queue, { id: randomUUID(), text, attachments: sent, delivery: "queue" as const, ...(command.held ? { held: true } : {}) }] };
           }
-          const message = { id: randomUUID(), turnId: session.turnId ?? randomUUID(), role: "user" as const, text, timestamp: new Date().toISOString() };
+          const message = { id: randomUUID(), turnId: session.turnId ?? randomUUID(), role: "user" as const, text, timestamp: new Date().toISOString(), ...(sent.length ? { attachments: sent } : {}) };
+          deliveries.push({ sessionId: session.id, text, attachments: sent.map((attachment) => attachment.path) });
           return { draft, messages: [...session.messages, message], status: "running", turnId: message.turnId };
         });
         emit("message.sent", session, { actor, delivery: command.delivery }); return { revision: session.draft.revision };
@@ -118,7 +142,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
           const item = session.queue.find((entry) => entry.id === command.messageId);
           if (!item) throw new GatewayError(404, "queue_item", "That queued prompt was already sent or removed.");
           return { queue: session.queue.filter((entry) => entry !== item), queueRevision: session.queueRevision + 1,
-            messages: [...session.messages, { id: item.id, turnId: session.turnId ?? randomUUID(), role: "user" as const, text: item.text, timestamp: new Date().toISOString() }] };
+            messages: [...session.messages, { id: item.id, turnId: session.turnId ?? randomUUID(), role: "user" as const, text: item.text, timestamp: new Date().toISOString(), ...(item.attachments.length ? { attachments: item.attachments } : {}) }] };
         });
         emit("queue.released", session, { actor, messageId: command.messageId }); return {};
       }
@@ -126,7 +150,8 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         const session = updateSession(command.sessionId, (session) => {
           expect(session.queueRevision, command.expectedRevision);
           if (!session.queue.some((item) => item.id === command.messageId)) throw new GatewayError(409, "queue_claimed", "This message has already been claimed or removed.");
-          return { queueRevision: session.queueRevision + 1, queue: session.queue.map((item) => item.id === command.messageId ? { ...item, text: command.text } : item) };
+          const kept = command.attachments && attachments.keep(session, command.messageId, command.attachments);
+          return { queueRevision: session.queueRevision + 1, queue: session.queue.map((item) => item.id === command.messageId ? { ...item, text: command.text, ...(kept ? { attachments: kept } : {}) } : item) };
         });
         emit("queue.edited", session, { actor, messageId: command.messageId }); return {};
       }
@@ -147,6 +172,14 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         });
         emit("queue.reordered", session, { actor, messageIds: command.messageIds }); return {};
       }
+      case "session.configure": {
+        const session = updateSession(command.sessionId, (session) => ({ controls: configuredControls(snapshot, session, command.expectedRevision, command.controls) }));
+        emit("session.configured", session, { actor }); return {};
+      }
+      case "attachment.image.add":
+      case "attachment.upload.add":
+      case "attachment.paste.add": return attachments.add(command);
+      case "attachment.document.cancel": sessionById(command.sessionId); attachments.cancel(command.captureId); return {};
       case "session.stop": {
         const session = updateSession(command.sessionId, (session) => session.turnId ? { status: "stopped", turnId: null, pendingApproval: null } : {});
         emit("turn.stop_requested", session, { actor }); return {};
@@ -234,22 +267,25 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? "/", "http://gateway.invalid");
     if (!url.pathname.startsWith("/phone/")) return serveStatic(url.pathname, response);
+    await asleep?.promise;
     try {
+      allowIdentity();
       if (request.method === "POST" && url.pathname === "/phone/v1/pair") {
-        const body = await readJson(request) as { code?: unknown; deviceName?: unknown } | null;
+        const body = await readJson(request) as { code?: unknown; deviceName?: unknown; protocolVersion?: unknown } | null;
+        if (body?.protocolVersion !== protocol) throw new GatewayError(409, "protocol_mismatch", `This phone app speaks protocol ${String(body?.protocolVersion)}; Moguri speaks ${protocol}. Update the older one.`);
         if (!pairing || Date.now() > pairing.expiresAt) throw new GatewayError(403, "pairing_expired", "This pairing code expired or was already used. Create a new one in Moguri.");
         if (body?.code !== pairing.code) throw new GatewayError(403, "pairing_code", "That pairing code is not valid.");
         pairing = null;
         const device: Device = { id: `device-${randomUUID().slice(0, 8)}`, name: String(body.deviceName ?? "Phone").slice(0, 64), token: randomBytes(32).toString("base64url"), profileId: FIXTURE_PROFILE, revoked: false };
         devices.set(device.id, device);
-        return send(response, 200, { deviceId: device.id, token: device.token, profileId: device.profileId, protocolVersion: PROTOCOL_VERSION });
+        return send(response, 200, { deviceId: device.id, token: device.token, profileId: device.profileId, protocolVersion: protocol });
       }
       const device = authenticate(bearer(request), header(request, "x-moguri-profile"));
       if (request.method === "GET" && url.pathname === "/phone/v1/snapshot") {
         snapshotReads++;
         if (droppedSnapshots > 0) { droppedSnapshots--; request.socket.destroy(); return; }
         await snapshotGate;
-        return send(response, 200, snapshot);
+        return send(response, 200, current());
       }
       if (request.method === "POST" && url.pathname === "/phone/v1/device/revoke") { revoke(device.id); return send(response, 200, { revoked: true }); }
       if (url.pathname.startsWith("/phone/v1/push/")) {
@@ -267,6 +303,8 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         const body = await readJson(request) as Record<string, unknown> | null;
         const terminalRead = url.pathname === "/phone/v1/terminal" || body?.type === "terminal.read" || body?.type === "activity.list" || body?.type === "activity.read";
         if (url.pathname === "/phone/v1/query") assertPhoneQuery(body as { type: string } & Record<string, unknown>);
+        if (body?.type === "attachment.staged") return send(response, 200, attachments.staged(body));
+        if (body?.type === "routing.options" || body?.type === "routing.modes") return send(response, 200, routingRead(snapshot, body as { type: string; sessionId?: unknown }));
         if (!terminalRead) return send(response, 200, panes.read(body as unknown as PlatformQuery));
         if (!settings.terminals) throw new GatewayError(403, "phone_terminals_off", "Phone terminals are off. Turn them on in Settings → Integrations → Phone.");
         if (url.pathname === "/phone/v1/terminal") {
@@ -304,12 +342,15 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         return send(response, 200, result ? { status: "committed", result } : { status: "unknown" });
       }
       if (request.method === "POST" && url.pathname === "/phone/v1/commands") {
-        const envelope = await readJson(request) as { id?: string; profileId?: string; command?: Command } | null;
+        // Only the two commands that carry a file's bytes may be larger than every other request.
+        const length = Number(request.headers["content-length"] ?? 0);
+        const envelope = await readJson(request, PHONE_UPLOAD_BODY_BYTES) as { id?: string; profileId?: string; command?: Command } | null;
         if (!envelope?.id || !envelope.command || envelope.profileId !== device.profileId) throw new GatewayError(400, "invalid_command", "Malformed command envelope.");
+        if (length > BODY_BYTES && !PHONE_UPLOAD_COMMAND_TYPES.includes(envelope.command.type)) throw bodyLimit(BODY_BYTES);
         const prior = receipts.get(envelope.id);
         if (prior) return send(response, 200, prior);
         assertPhoneCommand(envelope.command as unknown as { type: string } & Record<string, unknown>);
-        const result = { id: envelope.id, ...(apply(device, envelope.command) as object) };
+        const result = { id: envelope.id, ...(await apply(device, envelope.command) as object) };
         receipts.set(envelope.id, result);
         commands.push({ id: envelope.id, deviceId: device.id, command: envelope.command });
         if (droppedReplies > 0) { droppedReplies--; request.socket.destroy(); return; }
@@ -319,7 +360,6 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     } catch (error) {
       if (error instanceof GatewayError) return send(response, error.status, { error: { code: error.code, message: error.message } });
       if (error instanceof PhoneScopeError) return send(response, 403, { error: { code: error.code, message: error.message } });
-      if (error instanceof PaneError) return send(response, error.status, { error: { code: error.code, message: error.message } });
       console.error("Fake gateway request failed.", error);
       return send(response, 500, { error: { code: "internal", message: "The fake gateway failed." } });
     }
@@ -339,18 +379,24 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   };
 
   const server = createServer((request, response) => void handle(request, response));
-  const wss = new WebSocketServer({ server, path: "/phone/v1/events" });
+  const wss = new WebSocketServer({ noServer: true });
+  server.on("upgrade", (request, socket, head) => void (async () => {
+    if (new URL(request.url ?? "/", "http://gateway.invalid").pathname !== "/phone/v1/events") { socket.destroy(); return; }
+    await asleep?.promise;
+    wss.handleUpgrade(request, socket, head, (accepted) => wss.emit("connection", accepted, request));
+  })());
   wss.on("connection", (socket) => {
     const timeout = setTimeout(() => socket.close(1008, "authentication timeout"), 5000);
     socket.once("message", (raw) => {
       clearTimeout(timeout);
       try {
         const frame = JSON.parse(String(raw)) as { type?: string; token?: string; profileId?: string; protocolVersion?: number };
-        if (frame.type !== "authenticate" || frame.protocolVersion !== PROTOCOL_VERSION) throw new GatewayError(400, "protocol", "Protocol mismatch.");
+        if (frame.type !== "authenticate" || frame.protocolVersion !== protocol) throw new GatewayError(400, "protocol", "Protocol mismatch.");
+        allowIdentity();
         const device = authenticate(frame.token, frame.profileId);
         sockets.set(socket, device);
         socket.on("close", () => sockets.delete(socket));
-        socket.send(JSON.stringify({ type: "ready", snapshot }));
+        socket.send(JSON.stringify({ type: "ready", snapshot: current() }));
       } catch {
         socket.close(1008, "authentication failed");
       }
@@ -390,7 +436,46 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     claimQueued: (sessionId: string) => emit("queue.claimed", updateSession(sessionId, (session) => ({ queue: session.queue.slice(1), queueRevision: session.queueRevision + 1 })), {}),
     /** Streams unrelated events, like a running session does. */
     streamEvents: (count: number) => { for (let index = 0; index < count; index++) emit("tool.output", snapshot.sessions[0] ?? null, { text: "." }); },
+    /**
+     * Stops answering, like a computer that went to sleep: gateway requests and new event streams hang, and open streams are cut without a
+     * goodbye, until the returned function is called. The app itself is still served, as the phone's service worker would.
+     */
+    sleep: () => {
+      const gate = asleep ?? Promise.withResolvers<void>();
+      asleep = gate;
+      for (const socket of sockets.keys()) socket.terminate();
+      return () => { if (asleep === gate) asleep = null; gate.resolve(); };
+    },
+    /** Refuses every request, as the real gateway does for a Tailscale login that is not on its allowlist. */
+    denyIdentity: (denied: boolean) => { identityDenied = denied; if (denied) for (const socket of sockets.keys()) socket.close(1008, "identity not allowed"); },
+    deliveries,
+    /** Keeps every later document pending, like a large file being parsed, until the returned function is called. */
+    holdDocuments: attachments.holdDocuments,
+    /** Documents that are still being parsed. */
+    parsingDocuments: attachments.parsing,
+    /** Changes a session on the computer, optionally its options, without telling the phone, so the phone's next change is at an old revision. */
+    touchSession: (sessionId: string, controls: Partial<Controls> = {}) => { updateSession(sessionId, (session) => ({ controls: { ...session.controls, ...controls } })); },
+    /** Takes a model away, like a provider that was disabled, without telling the phone. */
+    withdrawModel: (modelId: string) => { snapshot = { ...snapshot, provider: { ...snapshot.provider, models: snapshot.provider.models.filter((model) => model.id !== modelId) } }; },
+    /** Saves Kupo's decision model on the computer, or null for Kupo's own choice, and tells the phone. */
+    chooseDecisionModel: (decisionModelId: string | null) => {
+      const { settings } = snapshot;
+      snapshot = { ...snapshot, settings: { ...settings, revision: settings.revision + 1, values: { ...settings.values, kupo: { ...settings.values.kupo, decisionModelId } as typeof settings.values.kupo } } };
+      emit("settings.updated", null, {});
+    },
+    /** Records which model decided how Kupo routed a turn. */
+    recordDecision: (sessionId: string, turnId: string, decision: NonNullable<RoutingTurn["decision"]>) => {
+      snapshot = { ...snapshot, routings: [...snapshot.routings, { id: `routing-${turnId}`, sessionId, turnId, status: "completed", decision } as RoutingTurn] };
+      emit("routing.completed", sessionById(sessionId), {});
+    },
+    /** A service that runs outside the desktop app has no bundled docs, so Ask Moguri cannot start. */
+    withoutReference: () => { referenceBundled = false; },
+    /** What the gateway says the computer runs, or null for a gateway that says nothing. */
+    reportVersions: (versions: PhoneHostVersions | null) => { hostVersions = versions; },
+    /** Speaks another protocol version, like Moguri after an update that the phone app has not caught up with. */
+    speakProtocol: (version: number) => { protocol = version; for (const socket of sockets.keys()) socket.close(1008, "protocol mismatch"); },
     close: () => new Promise<void>((resolve, reject) => {
+      asleep?.resolve();
       for (const socket of sockets.keys()) socket.terminate();
       // Also the ones that have not authenticated yet, or the server waits for them.
       for (const socket of wss.clients) socket.terminate();

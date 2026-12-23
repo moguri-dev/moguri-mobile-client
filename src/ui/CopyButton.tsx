@@ -26,7 +26,7 @@ export async function copyText(text: string): Promise<void> {
 
 type Status = "idle" | "copied" | "failed";
 
-export function CopyButton({ text, label = "Copy", className }: { text: string; label?: string; className?: string }) {
+export function CopyButton({ text, label = "Copy", idle = "Copy", className }: { text: string; label?: string; idle?: string; className?: string }) {
   const [status, setStatus] = useState<Status>("idle");
   useEffect(() => {
     if (status === "idle") return;
@@ -40,7 +40,7 @@ export function CopyButton({ text, label = "Copy", className }: { text: string; 
   return (
     <>
       <button className={className} aria-label={status === "copied" ? `${label}: copied` : label} onClick={() => void copy()}>
-        {status === "copied" ? "Copied" : "Copy"}
+        {status === "copied" ? "Copied" : idle}
       </button>
       {status === "failed" && <span className="error" role="alert">Copying is not available here. Select the text and copy it instead.</span>}
     </>

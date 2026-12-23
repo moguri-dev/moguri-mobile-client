@@ -4,35 +4,40 @@
 
 Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your phone. A small installable web app (PWA) for Android and iOS that talks to your own running Moguri through its scoped **phone gateway**, reached privately over [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve).
 
-> **Status: alpha.** The real phone gateway (pairing, device credentials, scope enforcement) shipped in moguri-dev/moguri-sdk#32; this client pins `@moguri-dev/sdk` 0.35.1 (protocol 136). Tests run against a fake gateway that implements the same contract. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
+> **Status: alpha.** The real phone gateway (pairing, device credentials, scope enforcement) shipped in moguri-dev/moguri-sdk#32; this client needs protocol 137 of the gateway (moguri-dev/moguri-sdk#89) and pins the `@moguri-dev/sdk` release named in `package.json`. Tests run against a fake gateway that implements the same contract. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
 
 ## What it does
 
 - **Inbox first:** questions, approvals and errors that need you.
-- **Sessions** in the desktop's priority order, with search, status and project filters, and sorting by prompt time.
-- **New session** in an existing project (searchable) or as a free chat, with the defaults set on the computer.
-- **Chat:** read the conversation with Markdown and links (tool calls fold into steps you can open), copy any prompt, reply or code block, send a prompt, steer or queue while work runs, send a queued prompt now, **Stop**.
-- **Queue:** copy, edit, move and delete queued prompts. The phone queues through the session's shared draft, so it replaces a prompt left unsent on the computer ([why](docs/gateway-contract.md#queueing-through-the-draft)).
+- **Sessions** in the desktop's priority order, with search that ignores case and accents, status and project filters, and sorting by prompt time.
+- **New session** in an existing project (searchable) or as a free chat. It shows the model, effort and Env the computer's defaults give, and any project that has its own. **Change** picks a model, effort, context window, Env and budget for this one session; nothing you pick becomes a default on the computer.
+- **Ask Moguri** (on New session): a chat that answers from the Moguri docs and code bundled with your computer's Moguri, with the desktop's starters to draft a prompt. It runs on Local.
+- **Chat:** read the conversation with Markdown and links (tool calls fold into steps you can open), copy any prompt, reply or code block, send a prompt, steer or queue while work runs, send a queued prompt now, **Stop**. The composer shows the session's model, effort and where it runs.
+- **Session options:** **Change** in the composer picks the session's model, effort, context window, Kupo routing, Env and budget while the session is not working. With Kupo it also names the model that decides how Kupo routes, which only the computer can change, and each finished Kupo turn says which model decided, how long that took and any warning about it. The choices are the ones your computer offers; a refused choice says why and the pickers stay on what the session really runs with. Autonomy, approvals and verbosity are set on the computer only.
+- **Attachments:** **Photo** (the phone's camera or gallery) and **File** attach PNG, JPEG and WebP pictures, PDF, DOCX and XLSX documents and text files, and pasting more than 50 lines attaches them as a file. Each one shows its name, size or progress, and **Remove** or **Cancel**. Limits: 8 MiB per picture or document, 128 KiB per text file, 16 attachments and 12 MiB per message, no video. A large camera photo is made smaller first, and the app says so. Sending waits until every attachment is ready. Inside the Android app this needs a version with a file picker ([details](docs/android-shell.md#filechooser)).
+- **Queue:** copy, edit, move and delete queued prompts, and add or remove their attachments. The phone queues through the session's shared draft, so it replaces a prompt left unsent on the computer ([why](docs/gateway-contract.md#queueing-through-the-draft)).
 - **Answer** structured questions (single or batched) and **allow or deny** one tool call.
 - **Terminal:** open the session's own terminal at the phone's width, see the command in it while you type, and read what it prints. The session's folder is shortened to its name; **Full paths** shows it whole. Plain output; full-screen programs need the computer. Off until you turn on **Phone terminals** on the computer.
 - **Agent commands:** the commands the agent ran in the session, with each one's output, read-only.
 - **Session panes:** Code change (local changes, pull requests with files, reviews, checks, commits, tour, merge and the other desktop buttons), Files, Plan, Work item, Side chat and Insights. Git and GitHub changes show the same review and confirmations as on the computer. The browser pane stays on the computer ([why](docs/threat-model.md#cannot)).
-- **Notifications** when a session needs input, finished, failed or stopped. Off by default: turn on **Phone notifications** on the computer, then **Turn on notifications** on the phone. They show the session's name and the start of the response only if **Include session title and message preview in OS banners** is on there too. Browsers use Web Push (on iPhone, add Moguri to the Home Screen first); the Android app uses its own connection.
+- **Notifications** when a session needs input, finished, failed or stopped. Off by default: turn on **Phone notifications** on the computer, then **Turn on notifications** on the phone. They show the session's name and the start of the response only if **Include session title and message preview in OS banners** is on there too. Browsers use Web Push (on iPhone, add Moguri to the Home Screen first); the Android app uses its own connection, and newer versions of it check every few minutes while the app is off screen (the switch says how often).
 - **Several computers:** every computer has its own address, so its pairing and data stay apart. The header names the one you are looking at. In a browser, install the app once per computer; the Android app has a list.
+- **Offline:** when the computer sleeps, leaves the tailnet or answers too slowly, the app keeps its screens and the last data it read (marked with its time), says why, and tries again on its own with growing pauses, at once when you return to it or the network comes back, and whenever you tap **Try again**. Nothing is stored on the phone for this: after a reload it starts empty until the computer answers.
+- **About** (next to the Inbox and Sessions tabs): versions of this app, its SDK and protocol, the Android app's version and build inside it, the computer's name, address and protocol, which Moguri app and SDK the computer runs, and **Copy details** for a bug report. When the two sides speak different protocol versions it says which one to update.
 - Dark and light themes follow the phone. Works one-handed with 44 px touch targets.
 
 What a paired phone can and cannot do: [docs/threat-model.md](docs/threat-model.md).
 
 ## Setup
 
-You need [Tailscale](https://tailscale.com) on the computer running Moguri and on the phone, both logged in to the same tailnet, with MagicDNS and HTTPS certificates on. The gateway listens on `127.0.0.1:47821` by default; Moguri never runs `tailscale serve` for you and never uses Funnel.
+You need [Tailscale](https://tailscale.com) on the computer running Moguri and on the phone, both logged in to the same tailnet, with MagicDNS and HTTPS certificates on. The gateway listens on `127.0.0.1:47831` by default; Moguri never runs `tailscale serve` for you and never uses Funnel.
 
 ### Desktop app
 
 1. Open **Settings → Integrations → Phone**.
 2. Under **Allowed Tailscale logins**, add your login (for example `you@example.com`) and click **Add**.
 3. Tick **Let paired phones reach Moguri**.
-4. Under **Expose it on your tailnet**, copy the command and run it once in Terminal, for example `tailscale serve --bg --https=443 http://127.0.0.1:47821`.
+4. Under **Expose it on your tailnet**, copy the command and run it once in Terminal, for example `tailscale serve --bg --https=443 http://127.0.0.1:47831`.
 5. Click **Pair a phone**. It shows a code that works once, for five minutes.
 6. On the phone, open `https://<computer>.<tailnet>.ts.net` (`tailscale serve status` shows it), type the code, then Add to Home Screen.
 
@@ -41,7 +46,7 @@ You need [Tailscale](https://tailscale.com) on the computer running Moguri and o
 ### TUI
 
 1. Allow your login and turn the gateway on: `/phone allow you@example.com`, then `/phone on`.
-2. Run `/phone status` and run the `tailscale serve` command it shows once in a shell, for example `tailscale serve --bg --https=443 http://127.0.0.1:47821`.
+2. Run `/phone status` and run the `tailscale serve` command it shows once in a shell, for example `tailscale serve --bg --https=443 http://127.0.0.1:47831`.
 3. Run `/phone pair`. It prints a code that works once, for five minutes.
 4. On the phone, open `https://<computer>.<tailnet>.ts.net`, type the code, then Add to Home Screen.
 
@@ -68,13 +73,14 @@ npm run dev           # terminal 2, proxies /phone to the fake gateway (override
 | `npm run icons` | Re-render the PWA PNG icons from `public/icon.svg` |
 | `npm audit --audit-level=moderate` | Dependency audit |
 
-The fake gateway (`scripts/fake-gateway/`) uses generated, fictional fixtures only. It implements [docs/gateway-contract.md](docs/gateway-contract.md).
+The fake gateway (`scripts/fake-gateway/`) uses generated, fictional fixtures only. It implements [docs/gateway-contract.md](docs/gateway-contract.md). To see the app against a computer that stops answering, send the running fake gateway `SIGUSR2` (`kill -USR2 <pid>`, it prints its pid): requests and event streams hang until you send it again.
 
 ## Docs
 
 - [Gateway contract](docs/gateway-contract.md): routes, auth, command scope, replay rules
 - [Phase 0 spike and decision](docs/phase-0-spike.md): Tailscale Serve first, relay later; what is still unmeasured
 - [Threat model](docs/threat-model.md)
+- [Android shell bridge](docs/android-shell.md): what the client reads from `window.MoguriAndroid` and the user agent
 
 ## Releasing
 

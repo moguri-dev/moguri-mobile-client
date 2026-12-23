@@ -48,13 +48,16 @@ label { display: grid; gap: 6px; margin-bottom: 12px; }
 .empty, .hint { color: var(--muted); font-size: .9rem; }
 .error { color: var(--danger); }
 .notice { border-left: 3px solid var(--attention); padding-left: 8px; }
-.banner { margin: 0; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); font-size: .9rem; }
-.banner.offline { color: var(--danger); }
+.banner { padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); font-size: .9rem; }
+.banner p { margin: 0; }
+.banner.offline p { color: var(--danger); }
+.banner .actions { margin: 8px 0 0; }
 .messages { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .message { padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); max-width: 92%; overflow-wrap: anywhere; }
 .message { min-width: 0; }
 .message.user { justify-self: end; background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
 .message.user p { white-space: pre-wrap; }
+.decision { max-width: 92%; overflow-wrap: anywhere; } .decision p { margin: 0; } .decision p + p { margin-top: 6px; }
 .message.notice { color: var(--muted); font-size: .85rem; }
 .rich > * { margin: 0 0 8px; }
 .rich > :last-child { margin-bottom: 0; }
@@ -100,7 +103,7 @@ legend { font-weight: 600; margin-bottom: 8px; white-space: pre-wrap; }
 .commands { list-style: none; padding: 0; margin: 0; }
 .commands summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; overflow: hidden; }
 .commands summary code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; }
-.notify { margin-bottom: 12px; }
+.notify { margin-bottom: 12px; } .notify .hint { margin: 8px 0 0; }
 .notify button[aria-pressed="true"] { border-color: var(--ok); color: var(--ok); }
 .composer { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0 calc(8px + env(safe-area-inset-bottom)); margin-top: 12px; }
 .pair { padding-top: 32px; display: grid; gap: 8px; }
@@ -110,6 +113,8 @@ legend { font-weight: 600; margin-bottom: 8px; white-space: pre-wrap; }
 .top { position: sticky; top: 0; z-index: 2; margin: calc(-1 * env(safe-area-inset-top)) -12px 12px; padding: env(safe-area-inset-top) 12px 0; background: var(--bg); border-bottom: 1px solid var(--border); }
 .top .tabs { margin: 0 -12px; padding: 2px 12px 8px; }
 .tabs button { flex: none; white-space: nowrap; }
+.tabs-row { display: flex; align-items: flex-start; gap: 8px; } .tabs-row > button { flex: none; margin-top: 2px; }
+.top .tabs-row .tabs { flex: 1; min-width: 0; margin-right: 0; padding-right: 0; }
 .tabs.inner { margin: 12px 0; gap: 4px; }
 .tabs.inner button { padding: 0 12px; font-size: .9rem; border-color: transparent; background: none; }
 .tabs.inner button[aria-selected="true"] { border-color: var(--border); background: var(--surface); }
@@ -166,9 +171,43 @@ article .button { margin-top: 8px; }
 .facts { margin: 0; }
 .facts div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .facts dt { color: var(--muted); } .facts dd { margin: 0; }
+.options dl { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0 0 8px; color: var(--muted); font-size: .8rem; }
+.options div { display: flex; gap: 4px; min-width: 0; }
+.options dt::after { content: ":"; }
+.options dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.option:has(small) { padding-block: 8px; } .option small { display: block; margin-top: 2px; color: var(--muted); }
 .sheet { width: 100%; max-width: 720px; max-height: 85dvh; margin: auto auto 0; padding: 0; border: 1px solid var(--border); border-radius: 16px 16px 0 0; background: var(--bg); color: var(--text); }
 .sheet::backdrop { background: rgb(0 0 0 / .55); }
 .sheet-body { display: grid; gap: 8px; padding: 12px 12px calc(16px + env(safe-area-inset-bottom)); }
 .sheet-body header { display: flex; align-items: center; justify-content: space-between; } .sheet-body h2 { margin: 0; }
 .sheet .option { display: grid; gap: 2px; min-height: 48px; padding: 8px 14px; } .sheet small { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+/* Session options, Ask Moguri and attachments. Every control is at least 44 px tall and wraps instead of pushing a 320 px screen sideways. */
+.options-line { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.options-line .options { flex: 1; min-width: 0; } .options-line .options dl { margin: 0; }
+.options-line button { flex: none; }
+.sheet { overflow-y: auto; overscroll-behavior: contain; }
+.sheet :is(select, input) { min-height: 44px; }
+.sheet label { margin-bottom: 4px; }
+.sheet-body > :is(p, fieldset) { margin: 0; } .sheet-body > .fixed-option { margin-bottom: 4px; }
+.fixed-option { display: grid; gap: 6px; color: var(--muted); } .fixed-option span { color: var(--text); }
+.budget { display: grid; gap: 8px; } .budget .actions, .budget p { margin: 0; }
+.pair-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; } .pair-fields label { margin: 0; }
+.attach { display: flex; gap: 8px; margin-right: auto; }
+.file-button { position: relative; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; margin: 0; padding: 0 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.file-button input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; opacity: 0; cursor: pointer; }
+.file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.file-button.disabled { opacity: .5; } .file-button.disabled input { cursor: default; }
+.attachments { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.composer .attachments { max-height: 30dvh; overflow-y: auto; }
+.attachments li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 8px; padding-left: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: .9rem; }
+.attachments .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachments .detail { color: var(--muted); font-size: .8rem; white-space: nowrap; }
+.attachments .pending { grid-template-columns: minmax(0, 1fr) auto; padding-block: 4px; }
+.attachments .pending .detail { grid-area: 2 / 1; white-space: normal; } .attachments .pending button { grid-area: 1 / 2 / 3 / 3; }
+.error.plain { list-style: none; margin: 0 0 8px; padding: 0; overflow-wrap: anywhere; } .error.plain li + li { margin-top: 4px; }
+.composer > .hint, .queued > .hint { margin: 0 0 8px; overflow-wrap: anywhere; }
+.sent-attachments { margin: 6px 0 0; color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+.ask-moguri { padding: 8px 0 16px; } .ask-moguri p { margin: 0 0 4px; color: var(--muted); }
+.ask-moguri h3 { margin: 12px 0 6px; font-size: .85rem; color: var(--muted); font-weight: 600; }
+.starters { display: flex; flex-wrap: wrap; gap: 8px; } .starters button { text-align: left; }

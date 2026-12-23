@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { GithubAction, GithubBrowse, GithubItem, GithubOperation, GithubPreview, GithubScope, GithubSourceBinding, PlatformQuery, Session } from "@moguri-dev/sdk";
 import { FIXTURE_PROFILE } from "./fixtures.ts";
+import { GatewayError } from "./errors.ts";
 
 /** A generated repository behind the session panes: one pull request, two issues and a small folder. Nothing here reaches GitHub or Git. */
 const REPOSITORY = "sample-owner/sample-project", ACCOUNT = "sample-user", ACCOUNT_ID = `${ACCOUNT}:42`, HEAD = "a".repeat(40), DIGEST = "d".repeat(64);
@@ -13,7 +14,6 @@ const WORKING_DIFF = ["diff --git a/src/widgets/demo-widget.ts b/src/widgets/dem
 const FOLDER: Record<string, string[]> = { ".": ["docs/", "src/", "README.md"], src: ["src/widgets/"], "src/widgets": ["src/widgets/demo-widget.ts"], docs: [] };
 const TEXT: Record<string, string> = { "README.md": "# Sample project\n\nGenerated for tests.\n", "src/widgets/demo-widget.ts": "export function widget() {\n  const name = \"demo\";\n  return name;\n}\n" };
 
-export class PaneError extends Error { constructor(readonly status: number, readonly code: string, message: string) { super(message); } }
 
 export function fakePanes(update: (id: string, change: (session: Session) => Partial<Session>) => void) {
   const pulls = new Map<number, GithubItem>([[12, item("pull", 12, "Rename the sample widget", { number: 12, url: FIXTURE_PR_URL, body: "Renames **SampleWidget** to `DemoWidget`.", headSha: HEAD, base: "main", head: "demo-rename",
@@ -42,7 +42,7 @@ export function fakePanes(update: (id: string, change: (session: Session) => Par
       case "runs": return [item("run", 5, "CI", { state: "completed", conclusion: "failure" })];
       case "labels": return ["demo", "docs"].map((name, index) => item("label", index, name));
       case "assignees": return [ACCOUNT, "sample-reviewer"].map((name, index) => item("user", index, name));
-      default: throw new PaneError(403, "phone_scope", "A paired phone cannot read that. Use Moguri on your computer.");
+      default: throw new GatewayError(403, "phone_scope", "A paired phone cannot read that. Use Moguri on your computer.");
     }
   };
   const perform = (action: GithubAction): GithubItem | null => {
@@ -82,12 +82,12 @@ export function fakePanes(update: (id: string, change: (session: Session) => Par
     operations: () => [...operations.values()].map(({ operation }) => operation),
     execute(command: { scope: GithubScope; action: GithubAction; expectedDigest: string; confirmations?: string[] }): string {
       const preview = previewOf(command.scope, command.action);
-      if (command.expectedDigest !== preview.digest || preview.document.confirmations.some((text) => !command.confirmations?.includes(text))) throw new PaneError(409, "github_review", "The review changed. Nothing was sent.");
+      if (command.expectedDigest !== preview.digest || preview.document.confirmations.some((text) => !command.confirmations?.includes(text))) throw new GatewayError(409, "github_review", "The review changed. Nothing was sent.");
       return run(preview);
     },
     cancel(jobId: string) {
       const entry = [...operations.values()].find(({ operation }) => operation.jobId === jobId);
-      if (!entry) throw new PaneError(404, "job_missing", "That job is not running.");
+      if (!entry) throw new GatewayError(404, "job_missing", "That job is not running.");
       entry.operation = { ...entry.operation, status: "cancelled" };
     },
     link(sessionId: string, number: number) { update(sessionId, () => ({ prUrl: pulls.get(number)?.url ?? null })); },
@@ -104,17 +104,17 @@ export function fakePanes(update: (id: string, change: (session: Session) => Par
           url: `https://github.com/${REPOSITORY}`, binding: binding(query.scope), warning: "", remote: { name: "origin", fetchUrl: url(""), pushUrls: [url("")] } };
         case "github.source": {
           const found = (query.source.kind === "pull" ? pulls : issues).get(query.source.number);
-          if (!found) throw new PaneError(404, "github_missing", "GitHub has no such item.");
+          if (!found) throw new GatewayError(404, "github_missing", "GitHub has no such item.");
           return { type: query.type, source: query.source, accountId: ACCOUNT_ID, binding: binding(query.scope), item: found, digest: DIGEST, warning: "" };
         }
         case "github.browse": return { type: query.type, boundary: "controller-gh-account-not-ssh", account: ACCOUNT, accountId: ACCOUNT_ID, repository: REPOSITORY, resource: query.input.resource, page: query.input.page ?? 1, perPage: 30, nextPage: null, items: browse(query.input), warning: "" };
         case "github.preview": return { type: query.type, preview: previewOf(query.scope, query.action) };
         case "github.read": {
           const entry = operations.get(query.operationId);
-          if (!entry) throw new PaneError(404, "github_operation", "That change is not recorded.");
+          if (!entry) throw new GatewayError(404, "github_operation", "That change is not recorded.");
           return { type: query.type, operation: entry.operation, document: entry.preview.document, result: { resource: entry.resource } };
         }
-        default: throw new PaneError(403, "phone_scope", "A paired phone cannot read that. Use Moguri on your computer.");
+        default: throw new GatewayError(403, "phone_scope", "A paired phone cannot read that. Use Moguri on your computer.");
       }
     },
   };

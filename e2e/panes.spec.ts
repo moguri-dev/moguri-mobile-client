@@ -51,7 +51,7 @@ test("searches the projects of a new session", async ({ page }) => {
   await page.getByRole("button", { name: "New session" }).click();
   const places = page.getByRole("list", { name: "Where to start" });
   await page.getByRole("searchbox", { name: "Search projects" }).fill("gard");
-  await expect(places.getByRole("button")).toHaveText(["Free chat", "garden-notes"]);
+  await expect(places.getByRole("button")).toHaveText(["Free chat", /^garden-notes/]);
   await shot(page, "new-session");
   await page.getByRole("searchbox", { name: "Search projects" }).fill("nothing");
   await expect(page.getByText("No project matches.")).toBeVisible();
