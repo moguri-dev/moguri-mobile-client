@@ -392,7 +392,10 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     streamEvents: (count: number) => { for (let index = 0; index < count; index++) emit("tool.output", snapshot.sessions[0] ?? null, { text: "." }); },
     close: () => new Promise<void>((resolve, reject) => {
       for (const socket of sockets.keys()) socket.terminate();
+      // Also the ones that have not authenticated yet, or the server waits for them.
+      for (const socket of wss.clients) socket.terminate();
       wss.close();
+      server.closeAllConnections();
       server.close((error) => error ? reject(error) : resolve());
     }),
   };

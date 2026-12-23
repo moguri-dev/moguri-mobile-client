@@ -20,11 +20,18 @@ export function App() {
   const [credential, setCredential] = useState<DeviceCredential | null>(() => loadCredential());
   const [notice, setNotice] = useState<string | null>(null);
   const forget = useCallback((message: string | null) => { clearCredential(); setNotice(message); setCredential(null); }, []);
-  if (!credential) return <PairScreen origin={origin} notice={notice} onPaired={(paired) => { setNotice(null); setCredential(paired); }} />;
-  return <Connected key={credential.deviceId} origin={origin} credential={credential} onForget={forget} />;
+  const refused = useCallback((message: string, code: string) => {
+    if (code === "device_revoked") return forget(message);
+    // The stored credential stays: the right Moguri may answer the next time.
+    setNotice(message);
+    setCredential(null);
+  }, [forget]);
+  const retry = () => { setNotice(null); setCredential(loadCredential()); };
+  if (!credential) return <PairScreen origin={origin} notice={notice} onRetry={loadCredential() ? retry : null} onPaired={(paired) => { setNotice(null); setCredential(paired); }} />;
+  return <Connected key={credential.deviceId} origin={origin} credential={credential} onForget={forget} onRefused={refused} />;
 }
 
-function Connected({ origin, credential, onForget }: { origin: string; credential: DeviceCredential; onForget: (notice: string | null) => void }) {
+function Connected({ origin, credential, onForget, onRefused }: { origin: string; credential: DeviceCredential; onForget: (notice: string | null) => void; onRefused: (message: string, code: string) => void }) {
   const client = useMemo(() => new PhoneClient(origin, credential), [origin, credential]);
   const { snapshot, status, error } = useMoguri(client);
   const [tab, setTab] = useState<"inbox" | "sessions">("inbox");
@@ -38,10 +45,10 @@ function Connected({ origin, credential, onForget }: { origin: string; credentia
   }, []);
   const [creating, setCreating] = useState(false), [filters, setFilters] = useState(NO_FILTERS);
   useEffect(() => {
-    client.onRevoked((message) => onForget(message));
+    client.onRevoked(onRefused);
     client.connect().catch((failure: unknown) => console.error("Initial gateway connection failed; the client keeps retrying.", failure));
     return () => client.disconnect();
-  }, [client, onForget]);
+  }, [client, onRefused]);
   useResume(() => { client.resume().catch((failure: unknown) => console.error("Reconnecting after a pause failed; the client keeps retrying.", failure)); });
   const session = sessionId ? snapshot?.sessions.find((candidate) => candidate.id === sessionId) ?? null : null;
   const banner = status !== "connected" && (

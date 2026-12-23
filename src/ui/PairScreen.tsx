@@ -3,7 +3,7 @@ import { saveCredential, type DeviceCredential } from "../gateway/credential.ts"
 import { normalizePairingCode, pairDevice, pairingCodeFromHash } from "../gateway/pairing.ts";
 import { useAction } from "./hooks.ts";
 
-export function PairScreen({ origin, notice, onPaired }: { origin: string; notice: string | null; onPaired: (credential: DeviceCredential) => void }) {
+export function PairScreen({ origin, notice, onRetry, onPaired }: { origin: string; notice: string | null; onRetry: (() => void) | null; onPaired: (credential: DeviceCredential) => void }) {
   const [code, setCode] = useState(() => pairingCodeFromHash(location.hash) ?? "");
   const [name, setName] = useState("My phone");
   const { busy, error, run } = useAction();
@@ -22,6 +22,10 @@ export function PairScreen({ origin, notice, onPaired }: { origin: string; notic
       <img src="/icon.svg" alt="" width="96" height="77" />
       <h1>Pair this phone with Moguri</h1>
       {notice && <p className="notice" role="status">{notice}</p>}
+      {onRetry && <>
+        <p>This phone kept its pairing. If you did not unpair it, check that the right Moguri is running and that Tailscale uses the right account, then try again.</p>
+        <button type="button" onClick={onRetry}>Try again</button>
+      </>}
       <p>Get a code on your computer. It expires after five minutes and works once.</p>
       <ul>
         <li><strong>Moguri desktop app:</strong> <strong>Settings → Integrations → Phone</strong>, then <strong>Pair a phone</strong>.</li>
