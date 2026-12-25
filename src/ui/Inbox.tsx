@@ -4,7 +4,7 @@ import { useAction } from "./hooks.ts";
 import { inboxEntries } from "./model.ts";
 import { SessionName } from "./SessionName.tsx";
 
-const reasons: Record<string, string> = { question: "Question", approval: "Approval", failed: "Error", "script-review": "Script review" };
+const reasons: Record<string, string> = { question: "Question", approval: "Approval", failed: "Error", "script-review": "Script review", "pr-ready": "Ready to merge" };
 
 export function Inbox({ client, snapshot, onOpen }: { client: PhoneClient; snapshot: Snapshot; onOpen: (sessionId: string) => void }) {
   const entries = inboxEntries(snapshot);
