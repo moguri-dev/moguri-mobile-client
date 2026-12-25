@@ -3,6 +3,7 @@ on:
   push:
     # Every branch, so pull request heads are verified before merging. No pull_request trigger: it would run the same commit twice.
     branches: ["**"]
+    paths-ignore: ['**/*.md']
 permissions:
   contents: read
   packages: read
