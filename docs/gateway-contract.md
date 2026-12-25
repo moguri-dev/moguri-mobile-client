@@ -1,6 +1,6 @@
 # Phone gateway contract
 
-The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86, D109 and D113, protocol 138, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
+The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86, D109 and D113, protocol 139, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
 
 ## Topology
 
@@ -81,7 +81,7 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 | `session.stop` | Stop running work |
 | `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. Allowing a request for a new repository (`isRepositoryCreationCall`) is refused too, so the client offers only **Deny** for it. |
 | `question.answer`, `question.answer_batch` | Answer structured questions |
-| `attention.acknowledge` | Mark Inbox items read (not an answer or approval) |
+| `attention.acknowledge` | Mark Inbox items read (not an answer or approval). Snoozing and marking unread (protocol 139) are refused; the client hides items snoozed on the computer. |
 | `terminal.open`, `terminal.close` | Open a terminal in the session's own folder (`root` and `scriptId` are refused) and close one. Only while the gateway's terminals switch is on. |
 | `workflow.start` | Only `address-review`, `fix-conflicts`, `fix-ci` and `pr-tour`; `consumeDraft` is refused |
 | `session.organize` | Only the work item (`workItemUrl`, `workItemId`) |
