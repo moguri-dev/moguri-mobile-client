@@ -1,4 +1,4 @@
-import { defaultProjectConfiguration, PROTOCOL_VERSION, type Attention, type ModelInfo, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
+import { defaultProjectConfiguration, PROTOCOL_VERSION, type Attention, type ModelInfo, type PublicMessage, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
 
 /** Generated, fictional data only. Every value here is invented for development and tests. */
 export const FIXTURE_PROFILE = "fixture-profile";
@@ -15,6 +15,15 @@ export function session(id: string, title: string, change: Partial<Session> = {}
     controls: { env: "Local", modelId: "fixture-model", autonomy: "Manual", budget: null },
     ...change,
   } as unknown as Session;
+}
+
+/** A long generated chat: each turn is a numbered prompt and a reply of several paragraphs, tall enough that a few turns fill a phone screen. */
+export function longChat(turns: number): PublicMessage[] {
+  return Array.from({ length: turns }, (_, index) => index + 1).flatMap((turn): PublicMessage[] => [
+    { id: `long-prompt-${turn}`, turnId: `turn-long-${turn}`, role: "user", text: `Generated prompt ${turn}: what grows in sample bed ${turn}?`, timestamp: at(10 + 2 * turn) },
+    { id: `long-reply-${turn}`, turnId: `turn-long-${turn}`, role: "assistant", timestamp: at(11 + 2 * turn),
+      text: Array.from({ length: 6 }, (_, line) => `Generated reply ${turn}, paragraph ${line + 1}: sample bed ${turn} has room for another row of invented plants.`).join("\n\n") },
+  ]);
 }
 
 const models = (): ModelInfo[] => [

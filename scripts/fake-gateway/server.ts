@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { PHONE_UPLOAD_BODY_BYTES, PHONE_UPLOAD_COMMAND_TYPES, PROTOCOL_VERSION, type Command, type Controls, type PhoneHostVersions, type PlatformQuery, type RoutingTurn, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
+import { PHONE_UPLOAD_BODY_BYTES, PHONE_UPLOAD_COMMAND_TYPES, PROTOCOL_VERSION, type Command, type Controls, type PhoneHostVersions, type PlatformQuery, type PublicMessage, type RoutingTurn, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
 import { assertPhoneCommand, assertPhoneQuery, PhoneScopeError } from "../../src/gateway/scope.ts";
 import { fakeAttachments } from "./attachments.ts";
 import { FIXTURE_HOST_VERSIONS, FIXTURE_PROFILE, fixtureSnapshot, REFERENCE_ROOT, session as fixtureSession } from "./fixtures.ts";
@@ -434,6 +434,8 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     dropNextReply: (pending = 0) => { droppedReplies = 1; pendingReceipts = pending; },
     /** Starts the first queued prompt, like the service does when a turn ends. */
     claimQueued: (sessionId: string) => emit("queue.claimed", updateSession(sessionId, (session) => ({ queue: session.queue.slice(1), queueRevision: session.queueRevision + 1 })), {}),
+    /** Adds messages to a session, like prompts sent from the computer and the replies to them, and tells the phone. */
+    addMessages: (sessionId: string, messages: PublicMessage[]) => emit("message.sent", updateSession(sessionId, (session) => ({ messages: [...session.messages, ...messages] })), {}),
     /** Streams unrelated events, like a running session does. */
     streamEvents: (count: number) => { for (let index = 0; index < count; index++) emit("tool.output", snapshot.sessions[0] ?? null, { text: "." }); },
     /**

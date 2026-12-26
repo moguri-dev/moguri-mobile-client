@@ -64,7 +64,7 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
   const session = sessionId ? snapshot?.sessions.find((candidate) => candidate.id === sessionId) ?? null : null;
   const banner = <ConnectionBanner status={status} error={error} link={link} stale={snapshot !== null} onRetry={() => client.open()} />;
   if (screen === "settings") return <>{banner}<Settings client={client} origin={origin} credential={credential} status={status} error={error} link={link} snapshot={snapshot} onBack={() => setScreen("home")} onForget={onForget} /></>;
-  if (snapshot && session) return <>{banner}<SessionScreen key={session.id} client={client} snapshot={snapshot} session={session} onOpenSession={setSessionId}
+  if (snapshot && session) return <>{banner}<SessionScreen key={session.id} client={client} origin={origin} deviceId={credential.deviceId} snapshot={snapshot} session={session} onOpenSession={setSessionId}
     onBack={() => setSessionId(session.kind === "side" ? session.parentSessionId ?? null : null)} /></>;
   if (snapshot && screen === "new") return <>{banner}<NewSession client={client} snapshot={snapshot} saved={loadSessionDefaults(origin, credential.deviceId)} onBack={() => setScreen("home")} onCreated={(id) => { setScreen("home"); setSessionId(id); }} /></>;
   const unread = snapshot ? inboxEntries(snapshot).filter((entry) => !entry.attention.acknowledged).length : 0;

@@ -1,11 +1,11 @@
-import { ArrowLeft, Bot, ChartColumn, Check, ChevronDown, ChevronUp, CircleDot, Copy, File as FileIcon, Folder, GitPullRequest, Image as ImageIcon, Inbox, Layers, ListChecks, MessageSquare, MessageSquareText, Pencil, Plus, RefreshCw, SendHorizontal, Settings, Square, SquareTerminal, Trash2, X, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Bot, ChartColumn, Check, ChevronDown, ChevronUp, CircleDot, Copy, File as FileIcon, Folder, GitPullRequest, Image as ImageIcon, Inbox, Layers, ListChecks, ListOrdered, MessageSquare, MessageSquareText, Pencil, Plus, RefreshCw, SendHorizontal, Settings, Square, SquareTerminal, Trash2, X, type LucideIcon } from "lucide-react";
 import type { ButtonHTMLAttributes } from "react";
 
 // The same names as the desktop app's icon map, so one action looks the same on both.
 const icons = {
   Back: ArrowLeft, Settings, Trash: Trash2, Image: ImageIcon, File: FileIcon, Edit: Pencil, Copy, Refresh: RefreshCw, Plus, Close: X, Send: SendHorizontal, Stop: Square,
   Terminal: SquareTerminal, Files: Folder, Plan: ListChecks, Insights: ChartColumn, Issue: CircleDot, Agent: Bot, Comment: MessageSquareText, SideChat: MessageSquare,
-  Up: ChevronUp, Down: ChevronDown, Check, Inbox, PR: GitPullRequest, Group: Layers,
+  Up: ChevronUp, Down: ChevronDown, Check, Inbox, PR: GitPullRequest, Group: Layers, ArrowUp, ArrowDown, Turns: ListOrdered,
 } satisfies Record<string, LucideIcon>;
 export type IconName = keyof typeof icons;
 

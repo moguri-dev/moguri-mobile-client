@@ -8,19 +8,27 @@ import { RichText } from "./RichText.tsx";
 const PAGE = 60;
 const MAX_OUTPUT = 4000;
 
-export function Conversation({ snapshot, session }: { snapshot: Pick<Snapshot, "provider" | "routings">; session: Pick<Session, "id" | "turnId" | "messages"> }) {
+/**
+ * The recent messages, with a button for earlier ones. `anchors` names the prompts a reader can jump to, by message ID, and `reveal` is a
+ * message that has to be shown however early it is.
+ */
+export function Conversation({ snapshot, session, anchors, reveal = null }: {
+  snapshot: Pick<Snapshot, "provider" | "routings">; session: Pick<Session, "id" | "turnId" | "messages">; anchors?: ReadonlyMap<string, string>; reveal?: string | null;
+}) {
   const [limit, setLimit] = useState(PAGE);
   const items = conversationItems(session.messages, kupoDecisions(snapshot, session));
+  const revealed = reveal === null ? -1 : items.findIndex((item) => item.kind === "message" && item.message.id === reveal);
+  const shown = Math.max(limit, revealed < 0 ? 0 : items.length - revealed);
   return (
     <>
-      {items.length > limit && <button className="link" onClick={() => setLimit(limit + PAGE)}>Show earlier messages</button>}
+      {items.length > shown && <button className="link" onClick={() => setLimit(shown + PAGE)}>Show earlier messages</button>}
       <ol className="messages" aria-label="Conversation">
-        {items.slice(-limit).map((item) => {
+        {items.slice(-shown).map((item) => {
           if (item.kind === "tools") return <ToolSteps key={item.id} steps={item.steps} />;
           if (item.kind === "decision") return <Decision key={item.id} decision={item.decision} model={modelName(snapshot, item.decision.modelId)} />;
           const { message } = item, text = message.role === "user" ? sentPromptText(message) : message.text;
           return (
-            <li key={message.id} className={`message ${message.role}`}>
+            <li key={message.id} className={`message ${message.role}`} data-conversation-anchor={anchors?.get(message.id)}>
               <RichText text={text} />
               {message.attachments && message.attachments.length > 0 && <p className="sent-attachments">Attached: {message.attachments.map(attachmentName).join(", ")}</p>}
               <div className="message-actions"><CopyButton className="link" text={text} label={message.role === "user" ? "Copy prompt" : "Copy message"} /></div>

@@ -56,6 +56,8 @@ The device token lives in the PWA's `localStorage` for this origin. Anyone who c
 
 The defaults you save for new sessions under **Settings** are kept there too: a model, effort, context window, Kupo routing, Env and budget, and nothing of a session. They stay on the phone, the computer's settings never change, the computer still checks every choice when a session starts, and unpairing removes them.
 
+Where you stopped reading a chat is kept in the PWA's `sessionStorage` for this origin, for at most 50 sessions of this computer and this pairing: the session's ID, the IDs of the turn at the top of the screen and of the last message, and a distance in pixels. No text of the chat is in it, nothing of it is sent to the computer, and it is gone when the app is closed.
+
 ## Several computers
 
 Each computer's Moguri has its own HTTPS origin on your tailnet, so the browser keeps its credential, cache, service worker and notifications apart from every other one. In a browser, install one app per computer. The Android app keeps a list of computers: each has its own pairing, token and notification connection, and a page learns only the name you gave its own computer. Unpairing or revoking one leaves the others as they are.
