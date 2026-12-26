@@ -112,10 +112,14 @@ legend { font-weight: 600; margin-bottom: 8px; white-space: pre-wrap; }
 .notify button[aria-pressed="true"] { border-color: var(--ok); color: var(--ok); }
 /* A session fills the screen, so a short chat still has its composer at the bottom. A long one scrolls under it. */
 .session { flex: 1; display: flex; flex-direction: column; }
-.session:has(> .composer) { padding-bottom: 0; }
+.session:has(> :is(.composer, .chat-dock)) { padding-bottom: 0; }
 .session > button { align-self: flex-start; }
 .composer { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0 calc(8px + env(safe-area-inset-bottom)); margin-top: auto; }
 .composer > .hint:last-child { margin: 0; }
+/* The chat's composer and, floating above its right end, the buttons that jump through the chat. Only the buttons take taps there. */
+.chat-dock { position: sticky; bottom: 0; z-index: 1; margin-top: auto; }
+.chat-jumps { position: absolute; right: 0; bottom: 100%; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; padding-bottom: 8px; pointer-events: none; }
+.chat-jumps button { pointer-events: auto; border-radius: 999px; box-shadow: 0 2px 8px rgb(0 0 0 / .35); }
 .pair { padding-top: 32px; display: grid; gap: 8px; }
 .pair img { margin: 0 auto; }
 .loading { padding-top: 40vh; text-align: center; color: var(--muted); }
@@ -190,6 +194,10 @@ article .button { margin-top: 8px; }
 .sheet-body { display: grid; gap: 8px; padding: 12px 12px calc(16px + env(safe-area-inset-bottom)); }
 .sheet-body header { display: flex; align-items: center; justify-content: space-between; } .sheet-body h2 { margin: 0; }
 .sheet .option { display: grid; gap: 2px; min-height: 48px; padding: 8px 14px; } .sheet small { color: var(--muted); }
+.turns .turn { grid-template-columns: minmax(2ch, auto) minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.turn-number, .turn time { color: var(--muted); font-size: .85rem; white-space: nowrap; } .turn-number { text-align: right; }
+.turn-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn[aria-current] { border-color: var(--accent); } .turn[aria-current] .turn-number { color: var(--accent); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 /* Session options, Ask Moguri and attachments. Every control is at least 44 px tall and wraps instead of pushing a 320 px screen sideways. */
 .options-line { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }

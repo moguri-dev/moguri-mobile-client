@@ -1,13 +1,16 @@
 import { isAskMoguriSession, isRepositoryCreationCall, sessionIndicator, sessionTitle, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { AgentCommands } from "./AgentCommands.tsx";
 import { ASK_MOGURI_INTRO, ASK_MOGURI_STARTERS } from "./ask-moguri.ts";
+import { ChatJumps, TurnsSheet } from "./ChatNavigation.tsx";
+import { loadChatPosition, saveChatPosition } from "./chat-position.ts";
+import { chatTurns, useChatScroll } from "./chat-scroll.ts";
 import { Composer, type Fill } from "./Composer.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { useAction } from "./hooks.ts";
 import { Icon, IconButton, type IconName } from "./Icon.tsx";
-import { describeTool, isBusy, kupoDecisions, openQuestions, sessionPlace } from "./model.ts";
+import { describeTool, isBusy, openQuestions, sessionPlace } from "./model.ts";
 import { Options } from "./Options.tsx";
 import { CodeChange, WorkItem } from "./panes/GithubPanes.tsx";
 import { SideChat } from "./panes/SideChat.tsx";
@@ -29,35 +32,41 @@ function sessionViews(session: Session): { id: View; label: ReactNode }[] {
   return views.filter(([, , , shown]) => shown).map(([id, label, icon]) => ({ id, label: <><Icon name={icon} /> {label}</> }));
 }
 
-export function SessionScreen({ client, snapshot, session, onBack, onOpenSession }: {
-  client: PhoneClient; snapshot: Snapshot; session: Session; onBack: () => void; onOpenSession: (sessionId: string) => void;
+export function SessionScreen({ client, origin, deviceId, snapshot, session, onBack, onOpenSession }: {
+  client: PhoneClient; origin: string; deviceId: string; snapshot: Snapshot; session: Session; onBack: () => void; onOpenSession: (sessionId: string) => void;
 }) {
   const indicator = sessionIndicator(session, snapshot);
   const stop = useAction();
-  const end = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLElement>(null), bar = useRef<HTMLDivElement>(null);
   const questions = openQuestions(snapshot, session.id);
   const [view, setView] = useState<View>("chat"), views = sessionViews(session);
   const [fill, setFill] = useState<Fill | null>(null), writable = !session.readOnly && session.status !== "archived";
-  // A Kupo turn's decision and its warnings are added below the last message when the turn ends.
-  const decisions = kupoDecisions(snapshot, session).size;
-  useEffect(() => {
-    const last = end.current;
-    if (view !== "chat" || !last) return;
-    // The composer sticks to the bottom of the screen and would cover the end of the conversation.
-    last.style.scrollMarginBottom = `${last.parentElement?.querySelector<HTMLElement>(".composer")?.offsetHeight ?? 0}px`;
-    last.scrollIntoView?.({ block: "end" });
-  }, [view, session.messages.length, decisions]);
+  const { turns, anchors } = useMemo(() => {
+    const turns = chatTurns(snapshot, session);
+    return { turns, anchors: new Map(turns.map((turn) => [turn.messageId, turn.id])) };
+  }, [snapshot, session]);
+  const [turnsOpen, setTurnsOpen] = useState(false);
+  const [resume] = useState(() => {
+    try {
+      return loadChatPosition(origin, deviceId, session.id);
+    } catch (failure) {
+      console.error("The place in this chat could not be read.", failure);
+      return null;
+    }
+  });
+  const chat = useChatScroll({ active: view === "chat", turns, messages: session.messages, bar, content: main, resume, keep: (position) => saveChatPosition(origin, deviceId, session.id, position) });
   useLayoutEffect(() => { if (view !== "chat") document.documentElement.scrollTop = 0; }, [view]);
   const pane = { client, session, snapshot, onOpenSession };
   return (
-    <main className="session">
-      <div className="top">
+    <main ref={main} className="session">
+      <div ref={bar} className="top">
         <header className="bar">
           <IconButton icon="Back" label="Back to list" className="link" onClick={onBack} />
           <div className="heading">
             <h1><SessionName project={sessionPlace(snapshot, session)} title={sessionTitle(session)} /></h1>
             <p className="status">{indicator.label}</p>
           </div>
+          {view === "chat" && turns.length > 1 && <IconButton icon="Turns" label="Turns" onClick={() => setTurnsOpen(true)} />}
           {isBusy(session) && (
             <IconButton icon="Stop" label={session.status === "stopping" ? "Stopping…" : "Stop"} className="danger" disabled={stop.busy || session.status === "stopping"}
               onClick={() => void stop.run(() => client.command({ type: "session.stop", sessionId: session.id }))} />
@@ -76,13 +85,16 @@ export function SessionScreen({ client, snapshot, session, onBack, onOpenSession
       {view === "insights" && <Insights session={session} snapshot={snapshot} />}
       {view === "chat" && <>
         {isAskMoguriSession(session) && !session.messages.length && <AskMoguriIntro onChoose={writable ? (text) => setFill({ text }) : null} />}
-        <Conversation snapshot={snapshot} session={session} />
-        <div ref={end} />
+        <Conversation snapshot={snapshot} session={session} anchors={anchors} reveal={chat.reveal} />
         {session.pendingApproval && <ApprovalCard client={client} session={session} approval={session.pendingApproval} />}
         {questions.length > 0 && <Questions client={client} questions={questions} />}
         <Queue client={client} session={session} />
-        {writable ? <Composer client={client} session={session} fill={fill} options={<SessionControls client={client} snapshot={snapshot} session={session} />} />
-          : <div className="composer"><Options label="Session options" rows={optionRows(snapshot, session.controls)} /><p className="hint">This session is read-only.</p></div>}
+        <div className="chat-dock">
+          <ChatJumps chat={chat} />
+          {writable ? <Composer client={client} session={session} fill={fill} options={<SessionControls client={client} snapshot={snapshot} session={session} />} />
+            : <div className="composer"><Options label="Session options" rows={optionRows(snapshot, session.controls)} /><p className="hint">This session is read-only.</p></div>}
+        </div>
+        {turnsOpen && <TurnsSheet turns={turns} current={chat.current} onClose={() => setTurnsOpen(false)} onChoose={(turn) => { setTurnsOpen(false); chat.toTurn(turn); }} />}
       </>}
     </main>
   );
