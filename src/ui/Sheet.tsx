@@ -11,7 +11,8 @@ export function Sheet({ label, onClose, focus, children }: { label: string; onCl
     return () => element?.close();
   }, [focus]);
   return (
-    <dialog ref={dialog} className="sheet" aria-labelledby={title} onCancel={(event) => { event.preventDefault(); onClose(); }}
+    // React passes cancel up its own tree, so a sheet opened from this one would close both without the target check.
+    <dialog ref={dialog} className="sheet" aria-labelledby={title} onCancel={(event) => { if (event.target !== event.currentTarget) return; event.preventDefault(); onClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className="sheet-body">
         <header><h2 id={title}>{label}</h2><IconButton icon="Close" label="Close" className="link" onClick={onClose} /></header>

@@ -61,7 +61,8 @@ test("searches the models and picks one on a 320 px screen", async ({ page }) =>
   await shot(page, "narrow-model-picker");
   await picker.getByRole("searchbox", { name: "Search models" }).fill("local");
   await expect(picker.getByRole("heading", { level: 3 })).toHaveText(["Fixture Desk"]);
-  await expect(picker.getByRole("listitem")).toHaveText(["Fixture Local Only"]);
+  // The name matches first, then the model that only its source, a local endpoint, finds.
+  await expect(picker.getByRole("listitem")).toHaveText(["Fixture Local Only", "Fixture Small"]);
   await expectTouchTargets(picker.locator("input, button"));
   expect(await fits(), "the filtered model picker does not scroll sideways").toBe(true);
   await shot(page, "narrow-model-picker-search");

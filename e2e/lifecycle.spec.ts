@@ -23,7 +23,7 @@ async function openActions(page: Page) {
 test("archives a session from inside it without asking, returns to the list and undoes it", async ({ page }) => {
   await openSession(page, /Tidy the demo README/);
   const menu = await openActions(page);
-  await expect(menu.getByText("Tidy the demo README", { exact: true })).toBeVisible();
+  await expect(menu.getByText(/^sample-project\s*Tidy the demo README$/)).toBeVisible();
   await expect(menu.getByRole("button", { name: "Restore" })).toHaveCount(0);
   await expectTouchTargets(menu.getByRole("button"));
   await shot(page, "session-actions");
@@ -47,7 +47,7 @@ test("asks before deleting: Cancel keeps the session, confirming deletes it and 
   await openSession(page, /Tidy the demo README/);
   await (await openActions(page)).getByRole("button", { name: "Delete" }).click();
   const sheet = page.getByRole("dialog", { name: "Delete session" });
-  await expect(sheet.getByText("Tidy the demo README", { exact: true })).toBeVisible();
+  await expect(sheet.getByText(/^sample-project\s*Tidy the demo README$/)).toBeVisible();
   await expect(sheet.getByText(/permanently deletes the conversation, its saved draft, queued prompts, session content/)).toBeVisible();
   await expect(sheet.getByText("This cannot be undone.")).toBeVisible();
   await expect(sheet.getByRole("button", { name: "Cancel deletion" })).toBeFocused();
