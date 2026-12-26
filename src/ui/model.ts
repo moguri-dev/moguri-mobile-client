@@ -1,5 +1,6 @@
 import { compareSessionPriority, compareSessionPrompts, envLabel, inboxAttention, isAskMoguriSession, matchesSessionStatuses, sessionIndicator, sessionTitle, wordMatch, type Attention, type Controls, type PublicMessage, type QueueItem, type RoutingTurn, type Session, type SessionNavigationStatus, type SessionPromptOrder, type Snapshot, type ToolCall, type UserQuestion } from "@moguri-dev/sdk";
 import { effortLabel, startupControls } from "./controls.ts";
+import { isArchived } from "./session-lifecycle.ts";
 
 export interface SessionRow { session: Session; project: string | null; title: string; indicator: ReturnType<typeof sessionIndicator>; needsYou: boolean }
 
@@ -14,15 +15,15 @@ export const ASK_MOGURI = "Ask Moguri";
 /** The line above a session's title: its project, or "Ask Moguri" for the chat about Moguri itself, which has no project. */
 export const sessionPlace = (snapshot: Snapshot, session: Session): string | null => isAskMoguriSession(session) ? ASK_MOGURI : projectName(snapshot, session);
 
-/** What the session list shows. `project` is a project ID, "" for free chats or null for every session. */
-export interface SessionFilters { query: string; statuses: readonly SessionNavigationStatus[]; project: string | null; order: SessionPromptOrder }
-export const NO_FILTERS: SessionFilters = { query: "", statuses: [], project: null, order: "default" };
+/** What the session list shows. `project` is a project ID, "" for free chats or null for every session. `archived` lists the archived sessions in place of the others. */
+export interface SessionFilters { query: string; statuses: readonly SessionNavigationStatus[]; project: string | null; order: SessionPromptOrder; archived: boolean }
+export const NO_FILTERS: SessionFilters = { query: "", statuses: [], project: null, order: "default", archived: false };
 
-/** Unarchived sessions that pass the filters, by default in the desktop's priority order: anything waiting on you first. Every typed word has to appear in the title or project, whatever its case or accents. */
+/** Sessions that pass the filters, archived ones only when asked for, by default in the desktop's priority order: anything waiting on you first. Every typed word has to appear in the title or project, whatever its case or accents. */
 export function sessionRows(snapshot: Snapshot, filters: SessionFilters = NO_FILTERS): SessionRow[] {
-  const { query, statuses, project, order } = filters;
+  const { query, statuses, project, order, archived } = filters;
   return snapshot.sessions
-    .filter((session) => session.status !== "archived" && session.archivedAt === null && (project === null || (session.projectId ?? "") === project) &&
+    .filter((session) => isArchived(session) === archived && (project === null || (session.projectId ?? "") === project) &&
       matchesSessionStatuses(session, snapshot, statuses) && wordMatch(query, `${sessionTitle(session)} ${sessionPlace(snapshot, session) ?? ""}`))
     .sort((a, b) => order === "default" ? compareSessionPriority(a, b, snapshot) : compareSessionPrompts(a, b, order))
     .map((session) => ({ session, project: sessionPlace(snapshot, session), title: sessionTitle(session), indicator: sessionIndicator(session, snapshot), needsYou: needsYou(session) }));

@@ -228,3 +228,24 @@ article .button { margin-top: 8px; }
 .ask-moguri { padding: 8px 0 16px; } .ask-moguri p { margin: 0 0 4px; color: var(--muted); }
 .ask-moguri h3 { margin: 12px 0 6px; font-size: .85rem; color: var(--muted); font-weight: 600; }
 .starters { display: flex; flex-wrap: wrap; gap: 8px; } .starters button { text-align: left; }
+/* The model picker: a button that opens a sheet with a search field and the models under their providers. */
+.picker-field { display: grid; gap: 6px; margin-bottom: 4px; }
+.picker { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 0 12px; text-align: left; }
+.picker-value { min-width: 0; overflow-wrap: anywhere; padding-block: 8px; }
+.search-field { display: flex; align-items: center; gap: 4px; }
+.search-field input { flex: 1; min-width: 0; margin: 0; }
+.search-field input::-webkit-search-cancel-button { display: none; }
+.model-group h3 { margin: 4px 0 6px; font-size: .85rem; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
+.sheet .option.model { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.model[aria-current] { border-color: var(--accent); } .model[aria-current] .icon { color: var(--accent); }
+/* A session's actions: a button beside each row of the list, the sheets that ask, and the notice that says what was done. */
+.session-row { display: flex; align-items: stretch; gap: 6px; }
+.session-row .row { flex: 1; min-width: 0; }
+.session-row .icon-only { flex: none; min-height: 44px; }
+.session-named { margin: 0; font-weight: 600; }
+.sheet .choices { margin: 0; } .sheet .choices button { display: flex; align-items: center; gap: 8px; }
+.sheet-body > p { overflow-wrap: anywhere; }
+.toast { position: fixed; z-index: 3; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); translate: -50% 0; width: calc(100% - 24px); max-width: 696px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px;
+  padding: 6px 6px 6px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 4px 16px rgb(0 0 0 / .35); }
+.toast p { flex: 1 1 12ch; min-width: 0; margin: 0; overflow-wrap: anywhere; } .toast .error { flex-basis: 100%; }
+.home:has(~ .toast) { padding-bottom: 96px; }

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Session } from "@moguri-dev/sdk";
 import type { FakeGateway } from "../scripts/fake-gateway/server.ts";
-import { expectTouchTargets, openSession, options, pairedPhone, shot } from "./support.ts";
+import { expectTouchTargets, modelButton, openModels, openSession, options, pairedPhone, pickModel, shot } from "./support.ts";
 
 let gateway: FakeGateway;
 test.beforeEach(async ({ page }) => { gateway = await pairedPhone(page); });
@@ -19,9 +19,14 @@ async function openOptions(page: Page) {
 test("starts a session with a chosen model, effort, context window and Env", async ({ page }) => {
   await page.getByRole("button", { name: "New session" }).click();
   const sheet = await openOptions(page);
-  await expect(sheet.getByLabel("Model", { exact: true })).toHaveValue("fixture-model");
-  await expect(sheet.getByLabel("Model", { exact: true }).locator("option")).toHaveText(["Fixture Model", "Fixture Small", "Fixture Local Only", "Kupo"]);
-  await sheet.getByLabel("Model", { exact: true }).selectOption({ label: "Fixture Local Only" });
+  await expect(modelButton(sheet)).toHaveText("Fixture Model");
+  const picker = await openModels(sheet);
+  await expect(picker.getByRole("heading", { level: 3 })).toHaveText(["Fixture Cloud", "Fixture Desk", "Moguri"]);
+  await expect(picker.getByRole("listitem")).toHaveText(["Fixture Model", "Fixture Small", "Fixture Local Only", "Fixture Small", "Kupo"]);
+  await expect(picker.getByRole("button", { name: "Fixture Model", exact: true })).toHaveAttribute("aria-current", "true");
+  await picker.getByRole("button", { name: "Fixture Local Only", exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(modelButton(sheet)).toHaveText("Fixture Local Only");
   await expect(sheet.getByLabel("Effort", { exact: true }).locator("option")).toHaveText(["Model default", "High", "Extra high"]);
   await sheet.getByLabel("Effort", { exact: true }).selectOption({ label: "Extra high" });
   await sheet.getByLabel("Context window", { exact: true }).selectOption({ label: "64K tokens" });
@@ -38,6 +43,46 @@ test("starts a session with a chosen model, effort, context window and Env", asy
   const create = gateway.commands[0]!.command as { overrides?: Record<string, unknown> };
   expect(create).toMatchObject({ type: "session.create", projectId: "project-garden", overrides: { modelId: "fixture-local", modelOptions: { thinkingEffort: "xhigh", contextWindow: 64_000 } } });
   expect(Object.keys(create.overrides ?? {}).filter((key) => ["autonomy", "automaticApprovals", "verbosity"].includes(key))).toEqual([]);
+});
+
+test("finds a model by searching, under each provider that offers it, and picks one", async ({ page }) => {
+  await openSession(page, /Tidy the demo README/);
+  const sheet = await openOptions(page), picker = await openModels(sheet), search = picker.getByRole("searchbox", { name: "Search models" });
+  await expect(picker.getByRole("button", { name: "Clear search" })).toHaveCount(0);
+  await search.fill("small");
+  await expect(picker.getByRole("heading", { level: 3 })).toHaveText(["Fixture Cloud", "Fixture Desk"]);
+  await expect(picker.getByRole("listitem")).toHaveText(["Fixture Small", "Fixture Small"]);
+  await search.fill("no such model");
+  await expect(picker.getByRole("status")).toHaveText("No models match.");
+  await expect(picker.getByRole("listitem")).toHaveCount(0);
+  await picker.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+  await expect(picker.getByRole("listitem")).toHaveCount(5);
+  // The provider's name finds its models, and the keyboard alone picks one.
+  await search.fill("desk");
+  await expect(picker.getByRole("heading", { level: 3 })).toHaveText(["Fixture Desk"]);
+  await expectTouchTargets(picker.locator("input, button"));
+  await shot(page, "model-picker-search");
+  await search.press("Tab");
+  await expect(picker.getByRole("button", { name: "Clear search" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(picker.getByRole("button", { name: "Fixture Small", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(picker).toHaveCount(0);
+  await expect.poll(() => session("session-done").controls.modelId).toBe("fixture-desk-small");
+  await expect(modelButton(sheet)).toHaveText("Fixture Small");
+  // The other provider's entry of the same model is a different choice.
+  await pickModel(sheet, "Fixture Small", { provider: "Fixture Cloud", search: "small" });
+  await expect.poll(() => session("session-done").controls.modelId).toBe("fixture-small");
+  const reopened = await openModels(sheet);
+  await expect(reopened.locator("[aria-current]")).toHaveCount(1);
+  await expect(reopened.getByRole("list", { name: "Fixture Cloud" }).getByRole("button", { name: "Fixture Small", exact: true })).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Escape");
+  await expect(reopened).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  expect(configures().map((command) => command.controls.modelId)).toEqual(["fixture-desk-small", "fixture-small"]);
 });
 
 test("goes back to the computer's defaults, and then sends no choice at all", async ({ page }) => {
@@ -60,7 +105,7 @@ test("starts new sessions from the defaults saved on the phone, and tells the co
   await expect(await options(defaults, "Defaults on your computer", ["Model", "Effort", "Runs on"])).toHaveText(["Fixture Model", "Medium", "Local"]);
   await defaults.getByRole("radio", { name: "Custom" }).check();
   const sheet = await openOptions(page);
-  await sheet.getByLabel("Model", { exact: true }).selectOption({ label: "Fixture Small" });
+  await pickModel(sheet, "Fixture Small", { provider: "Fixture Cloud" });
   await sheet.getByRole("button", { name: "Done" }).click();
   const saved = (root: Page | typeof defaults) => root.getByRole("group", { name: "Your defaults on this phone" }).locator("dd").first();
   await expect(saved(defaults)).toHaveText("Fixture Small");
@@ -139,10 +184,13 @@ test("a refused choice leaves the pickers on what the session really runs with",
   await expect(sheet.getByRole("alert")).toHaveCount(0);
   // Disabled on the computer after the phone read the list.
   gateway.withdrawModel("fixture-small");
-  await sheet.getByLabel("Model", { exact: true }).selectOption({ label: "Fixture Small" });
+  await pickModel(sheet, "Fixture Small", { provider: "Fixture Cloud" });
   await expect(sheet.getByRole("alert")).toHaveText(/no longer available on your computer\. Nothing was selected in its place/);
-  await expect(sheet.getByLabel("Model", { exact: true })).toHaveValue("fixture-model");
-  await expect(sheet.getByLabel("Model", { exact: true }).locator("option")).toHaveText(["Fixture Model", "Fixture Local Only", "Kupo"]);
+  await expect(modelButton(sheet)).toHaveText("Fixture Model");
+  const picker = await openModels(sheet);
+  await expect(picker.getByRole("listitem")).toHaveText(["Fixture Model", "Fixture Local Only", "Fixture Small", "Kupo"]);
+  await expect(picker.getByRole("list", { name: "Fixture Cloud" }).getByRole("listitem")).toHaveText(["Fixture Model"]);
+  await picker.getByRole("button", { name: "Close" }).click();
   expect(session("session-done").controls.modelId).toBe("fixture-model");
 });
 
@@ -150,7 +198,8 @@ test("offers no change while the session works, and none for a read-only one", a
   await openSession(page, /Draft release notes/);
   const sheet = await openOptions(page);
   await expect(sheet.getByRole("status").first()).toHaveText("The session is working. Stop it or wait for it to finish, then change its options.");
-  for (const name of ["Model", "Effort", "Context window", "Runs on", "Budget"]) await expect(sheet.getByLabel(name, { exact: true })).toBeDisabled();
+  await expect(modelButton(sheet)).toBeDisabled();
+  for (const name of ["Effort", "Context window", "Runs on", "Budget"]) await expect(sheet.getByLabel(name, { exact: true })).toBeDisabled();
   await shot(page, "session-options-working");
   expect(configures()).toHaveLength(0);
 });
@@ -158,7 +207,7 @@ test("offers no change while the session works, and none for a read-only one", a
 test("asks before an Env change that the model does not follow, and clears the model instead of picking another", async ({ page }) => {
   await openSession(page, /Tidy the demo README/);
   const sheet = await openOptions(page);
-  await sheet.getByLabel("Model", { exact: true }).selectOption({ label: "Fixture Local Only" });
+  await pickModel(sheet, "Fixture Local Only");
   await expect.poll(() => session("session-done").controls.modelId).toBe("fixture-local");
   page.once("dialog", (dialog) => { expect(dialog.message()).toContain("Fixture Local Only is not offered on Sandbox"); void dialog.dismiss(); });
   await sheet.getByLabel("Runs on", { exact: true }).selectOption({ label: "Sandbox" });
@@ -166,14 +215,16 @@ test("asks before an Env change that the model does not follow, and clears the m
   page.once("dialog", (dialog) => void dialog.accept());
   await sheet.getByLabel("Runs on", { exact: true }).selectOption({ label: "Sandbox" });
   await expect.poll(() => session("session-done").controls).toMatchObject({ env: "Sandbox", modelId: null });
-  await expect(sheet.getByLabel("Model", { exact: true })).toHaveValue("");
-  await expect(sheet.getByLabel("Model", { exact: true }).locator("option")).toHaveText(["Not selected", "Fixture Model", "Fixture Small", "Kupo"]);
+  await expect(modelButton(sheet)).toHaveText("Not selected");
+  const picker = await openModels(sheet);
+  await expect(picker.getByRole("listitem")).toHaveText(["Fixture Model", "Fixture Small", "Kupo"]);
+  await expect(picker.locator("[aria-current]")).toHaveCount(0);
 });
 
 test("chooses how Kupo routes from what the computer says is ready", async ({ page }) => {
   await openSession(page, /Tidy the demo README/);
   const sheet = await openOptions(page);
-  await sheet.getByLabel("Model", { exact: true }).selectOption({ label: "Kupo" });
+  await pickModel(sheet, "Kupo");
   await expect(sheet.getByLabel("Kupo routing", { exact: true })).toHaveValue("balanced");
   await expect(sheet.getByLabel("Kupo routing", { exact: true }).locator("option")).toHaveText(["Balanced", "Savings", "Dynamic"]);
   await expect(sheet.getByText("Chosen by Kupo")).toBeVisible();
@@ -188,7 +239,7 @@ test("shows which model decides for Kupo and what a slow local decision cost, wi
   await openSession(page, /Tidy the demo README/);
   const sheet = await openOptions(page);
   await expect(sheet.getByText("Kupo decision model")).toHaveCount(0);
-  await sheet.getByLabel("Model", { exact: true }).selectOption({ label: "Kupo" });
+  await pickModel(sheet, "Kupo");
   const row = sheet.getByText("Kupo decision model").locator("xpath=..");
   await expect(row).toHaveText("Kupo decision model Automatic");
   await expect(sheet.getByText("It picks how Kupo routes each prompt. Change it on your computer.")).toBeVisible();

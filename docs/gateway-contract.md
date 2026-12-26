@@ -1,6 +1,6 @@
 # Phone gateway contract
 
-The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86, D109 and D113, protocol 139, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
+The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86, D109, D113 and D124, protocol 140, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
 
 ## Topology
 
@@ -58,6 +58,7 @@ Errors use the service's shape: `{ "error": { "code": "...", "message": "..." } 
 | `phone_terminals_off`, `phone_notifications_off` | 403 | The switch is off on the computer. Show the message; it says where to turn it on. |
 | `phone_scope` | 403 | Command outside the phone scope. Never retried. |
 | `revision_conflict`, `question_closed`, `approval_resolved` | 409 | Another client acted first; nothing was applied. |
+| `session_running`, `session_children_review`, `session_children_stale`, `cleanup_failed`, `cleanup_unconfirmed`, `winddown_inspection`, `not_archived`, `not_interrupted`, `session_busy`, `workspace_unconfirmed` | 409 | Archiving, restoring, deleting or continuing a session was refused; see [Archive, restore, delete and continue](#archive-restore-delete-and-continue-protocol-140). Nothing was changed. |
 | `turn_active`, `model_unavailable`, `model_env`, `model_thinking`, `model_context`, `env_denied`, `env_unavailable`, `budget_policy`, `budget_limit` | 400, 403 or 409 | A session option was refused; see [Session options](#session-options-protocol-137). Nothing was applied. |
 | `moguri_reference_env`, `moguri_reference_missing` | 409 | Ask Moguri cannot start; see [Ask Moguri](#ask-moguri). No session was created. |
 | `attachment_image`, `attachment_image_limit`, `attachment_upload`, `file_limit`, `attachment_limit`, `attachment_text`, `attachment_denied`, `document_pending`, `document_capture`, `body_limit` | 400, 403, 409 or 413 | An attachment was refused; see [Attachments](#attachments-protocol-137). |
@@ -79,6 +80,9 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 | `queue.edit`, `queue.reorder`, `queue.remove` | Edit a queued prompt's text and the attachments the service captured for it, change the order or delete one |
 | `attachment.image.add`, `attachment.upload.add`, `attachment.paste.add`, `attachment.document.cancel` | Attach content to the draft or to a queued prompt, and stop a document that is still being read. See [Attachments](#attachments-protocol-137). |
 | `session.stop` | Stop running work |
+| `session.archive`, `session.restore` | Archive a session and bring it back. Only `sessionId`, and for an archive `expectedRevision`, `children` and `confirmRunning`. See [Archive, restore, delete and continue](#archive-restore-delete-and-continue-protocol-140). |
+| `session.delete` | Delete a session for good. Needs `confirm: true` and the session's exact `expectedRevision`; `children` and `confirmRunning` as for an archive. `skipCleanup` is refused: a phone never skips the project's cleanup script. |
+| `session.continue` | Continue work that a quit, a restart or a usage limit interrupted. Only `sessionId`. |
 | `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. Allowing a request for a new repository (`isRepositoryCreationCall`) is refused too, so the client offers only **Deny** for it. |
 | `question.answer`, `question.answer_batch` | Answer structured questions |
 | `attention.acknowledge` | Mark Inbox items read (not an answer or approval). Snoozing and marking unread (protocol 139) are refused; the client hides items snoozed on the computer. |
@@ -90,7 +94,7 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 | `github.execute` | One reviewed Git or GitHub change, with the digest and every confirmation of its preview. The SDK's `PHONE_GITHUB_ACTIONS` lists them; a force push is refused. |
 | `job.cancel` | Only the job of such a change, for example a CI watch |
 
-Everything else is refused, including settings, the settings file, permissions, policy, credentials, provider login, a change of autonomy, automatic approvals or verbosity, every attachment that names a path, folder, session or GitHub address on the computer, and session deletion.
+Everything else is refused, including settings, the settings file, permissions, policy, credentials, provider login, a change of autonomy, automatic approvals or verbosity, every attachment that names a path, folder, session or GitHub address on the computer, `session.resume`, dismissing the reminder of interrupted work (`session.interruption.dismiss`), changes to several sessions at once and removing a project.
 
 ## Reads
 
@@ -111,6 +115,9 @@ Besides sessions, questions and attention, the client reads these fields. All bu
 | --- | --- |
 | `protocolVersion` | **About**, and the advice on which side to update when it differs from the client's |
 | `sessions[].controls`, `sessions[].revision` and `provider.models` (`thinkingLevels`, `contextWindow`, `supportedContextWindows`, `environments`, `synthetic`) | The options shown in a session's composer and under Insights, and the choices its pickers offer |
+| `provider.catalogue.providers` (`id`, `name`, `scope`) and each model's `providerId` and `source` | The provider headings of the model picker, found as the computer's model menu finds them. Filtering uses the SDK's `searchModels`. |
+| `sessions[].status`, `sessions[].archivedAt`, `sessions[].parentSessionId`, `sessions[].turnId` and `jobs` | The **Archived** list, the sessions attached to one that is archived or deleted (SDK `sessionSubtree`, `sessionChildBindings`), and the warning before running work is stopped (SDK `runningSessions`) |
+| `sessions[].interruption` and `settings.values.interactions.continueAfterLimit` | The **Interrupted work** notice of a chat, worded by the SDK's `describeInterruption` |
 | `policy.allowedEnvs` and `capabilities` | The Envs offered under **Runs on**; one that is not ready is listed with its reason and cannot be chosen |
 | `settings.values.kupo.workflow` | Whether Kupo's routing can be chosen at all (only while it is `auto`) |
 | `settings.values.kupo.decisionModelId` | The model that decides how Kupo routes, shown read-only in the session options and under Insights; absent or `null` reads **Automatic**. A phone cannot change it, and the gateway refuses the `routing.decision-models` query and `/kupo decision MODEL_ID`. |
@@ -149,6 +156,32 @@ The pickers always show the snapshot. A refused choice therefore leaves them on 
 | `env_denied`, `env_unavailable` | The computer's policy does not allow that Env, or it is not ready (with the service's reason). |
 | `budget_policy`, `budget_limit` | A limit needs a token or a USD amount, of at least 1 token or above 0 USD. |
 | `phone_scope` | A locked control would have changed. The client cannot produce this. |
+
+## Archive, restore, delete and continue (protocol 140)
+
+Since protocol 140 (decision D124 in `moguri-dev/moguri-sdk`) a phone may send what the computer's own archive, delete and Continue dialogs send. [`src/ui/session-lifecycle.ts`](../src/ui/session-lifecycle.ts) builds the commands and [`src/ui/SessionActions.tsx`](../src/ui/SessionActions.tsx) asks the questions.
+
+| Action | What the client sends | What it asks first |
+| --- | --- | --- |
+| Archive | `session.archive` with `sessionId`. No `expectedRevision`: an archive can be undone. | Nothing, unless work would stop. The notice that follows offers **Undo**, which sends `session.restore` for every session the archive took. |
+| Restore | `session.restore` with `sessionId` | Nothing |
+| Delete | `session.delete` with `sessionId`, `confirm: true` and the `expectedRevision` that was on screen when the user confirmed | Always: a sheet that names the session, says what is lost and that it cannot be undone. **Cancel deletion** has the focus. Nothing is sent before **Delete session** is tapped. |
+| Continue | `session.continue` with `sessionId` | Nothing. It is offered only while the snapshot carries `sessions[].interruption`. |
+
+- **Attached sessions.** Side chats and other sessions attached to the one being archived or deleted go with it: the client sends `children: { action, expected }` with the same action and the exact tree from the snapshot (`sessionChildBindings`), and the sheet says how many there are. The client never detaches them and never follows the computer's saved preference for that; choose that on the computer.
+- **Running work.** When a session of that tree has a turn (also one that waits for an answer or an approval) or a running job, the client shows the computer's warning and sends `confirmRunning: true` only after the user tapped **Stop work and archive** or **Stop work and delete**. Without it the service answers `session_running` and changes nothing; the client then reads the snapshot again and asks with that warning.
+- **Never sent.** `skipCleanup`, `session.resume`, `session.interruption.dismiss` and any change to several sessions at once.
+
+| Code | Shown as |
+| --- | --- |
+| `session_running` | The warning that work would stop, as a new question. Nothing was changed. |
+| `revision_conflict` | The session changed on the computer or another device after the question was shown. Nothing was deleted; the client reads again and the user confirms again. |
+| `session_children_review`, `session_children_stale` | The attached sessions changed meanwhile. Nothing was changed; choose again. |
+| `cleanup_failed` | The service's own message with the script's name and output. The session is kept; the text says to fix the script or delete the session on the computer, where the cleanup can be skipped. |
+| `cleanup_unconfirmed`, `winddown_inspection`, `workspace_unconfirmed` | The service's message, and that it needs Moguri on the computer |
+| `not_archived`, `not_interrupted`, `session_busy` | Another client restored, continued or removed it first |
+
+After an archive or a deletion made inside a session the client returns to the list. An archived session stays in the snapshot, is listed only under **Archived**, opens read-only and offers **Restore**.
 
 ## Ask Moguri
 

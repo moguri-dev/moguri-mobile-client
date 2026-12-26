@@ -4,6 +4,7 @@ import type { PhoneClient } from "../gateway/client.ts";
 import { budgetLabel, choicesFor, effortLabel, envChoices, losesModel, parseBudget, windowLabel, withBudget, withEffort, withEnv, withKupoMode, withModel, withWindow, type KupoRouting } from "./controls.ts";
 import { useAction, useRead } from "./hooks.ts";
 import { isBusy, isKupo, kupoDecisionModel, sessionOptions } from "./model.ts";
+import { ModelPicker } from "./ModelPicker.tsx";
 import { Options } from "./Options.tsx";
 import { Sheet } from "./Sheet.tsx";
 
@@ -54,12 +55,8 @@ export function OptionsSheet({ snapshot, controls, routing, kupoNote, busy, erro
   return (
     <Sheet label="Session options" onClose={onClose}>
       {locked && <p className="notice" role="status">{locked}</p>}
-      <label>Model
-        <select aria-label="Model" value={choices.model?.id ?? ""} disabled={off} onChange={(event) => { const picked = choices.models.find((entry) => entry.id === event.target.value); if (picked) onChange(withModel(controls, picked)); }}>
-          {!choices.model && <option value="">{controls.modelId ? `${modelName} (not available here)` : "Not selected"}</option>}
-          {choices.models.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-        </select>
-      </label>
+      <ModelPicker snapshot={snapshot} models={choices.models} selected={choices.model} disabled={off} onPick={(picked) => onChange(withModel(controls, picked))}
+        none={controls.modelId ? `${modelName} (not available here)` : "Not selected"} />
       {!choices.models.length && <p className="hint">Your computer offers no model for {envLabel(controls.env)}. Sign in to a provider or enable a model there.</p>}
       {choices.efforts.length > 0 ? (
         <label>Effort

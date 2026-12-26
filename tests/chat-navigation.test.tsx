@@ -16,7 +16,7 @@ function withChat(turns: number) {
 }
 const openScreen = (turns: number) => {
   const { snapshot, session } = withChat(turns);
-  render(<SessionScreen client={{} as PhoneClient} origin={ORIGIN} deviceId={DEVICE} snapshot={snapshot} session={session} onBack={() => {}} onOpenSession={() => {}} />);
+  render(<SessionScreen client={{} as PhoneClient} origin={ORIGIN} deviceId={DEVICE} snapshot={snapshot} session={session} onBack={() => {}} onOpenSession={() => {}} onActions={() => {}} />);
 };
 
 // jsdom has no modal dialogs and lays nothing out: every prompt sits at the top of the page, which never scrolls.

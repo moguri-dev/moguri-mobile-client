@@ -10,7 +10,7 @@ const locked = { autonomy: "Guided", automaticApprovals: false, verbosity: "deta
 describe("the choices a phone offers for a session's options", () => {
   it("offers only the models of the session's Env, each with its own efforts and context windows", () => {
     const local = choicesFor(snapshot, base, null), sandbox = choicesFor(snapshot, { ...base, env: "Sandbox" }, null);
-    expect(local.models.map((model) => model.id)).toEqual(["fixture-model", "fixture-small", "fixture-local", "kupo"]);
+    expect(local.models.map((model) => model.id)).toEqual(["fixture-model", "fixture-small", "fixture-local", "fixture-desk-small", "kupo"]);
     expect(sandbox.models.map((model) => model.id)).toEqual(["fixture-model", "fixture-small", "kupo"]);
     expect(local).toMatchObject({ efforts: ["low", "medium", "high"], windows: [200_000, 100_000], kupo: false });
     expect(choicesFor(snapshot, { ...base, modelId: "fixture-small" }, null)).toMatchObject({ efforts: [], windows: [32_000, 16_000] });
