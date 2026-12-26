@@ -116,10 +116,10 @@ legend { font-weight: 600; margin-bottom: 8px; white-space: pre-wrap; }
 .session > button { align-self: flex-start; }
 .composer { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0 calc(8px + env(safe-area-inset-bottom)); margin-top: auto; }
 .composer > .hint:last-child { margin: 0; }
-/* The chat's composer and, floating above its right end, the buttons that jump through the chat. Only the buttons take taps there. */
-.chat-dock { position: sticky; bottom: 0; z-index: 1; margin-top: auto; }
-.chat-jumps { position: absolute; right: 0; bottom: 100%; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; padding-bottom: 8px; pointer-events: none; }
-.chat-jumps button { pointer-events: auto; border-radius: 999px; box-shadow: 0 2px 8px rgb(0 0 0 / .35); }
+/* The chat's composer and, in a row of their own above it, the buttons that jump through the chat. They never cover a message. */
+.chat-dock { position: sticky; bottom: 0; z-index: 1; margin-top: auto; background: var(--bg); }
+.chat-jumps { display: flex; justify-content: flex-end; gap: 8px; padding-top: 8px; }
+.chat-jumps button { border-radius: 999px; }
 .pair { padding-top: 32px; display: grid; gap: 8px; }
 .pair img { margin: 0 auto; }
 .loading { padding-top: 40vh; text-align: center; color: var(--muted); }
