@@ -10,8 +10,10 @@
   :root { --bg: #faf9fc; --surface: #ffffff; --border: #dcd7e6; --text: #1d1a24; --muted: #5e5870; --accent: #70538e; --accent-text: #ffffff; --danger: #b91c1c; --attention: #a16207; --running: #2563eb; --ok: #15803d; }
 }
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-main { max-width: 720px; margin: 0 auto; padding: 0 12px 24px; }
+/* The page is a column as tall as the screen inside its safe area, so a screen can fill what the connection banner leaves. */
+body { margin: 0; min-height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); display: flex; flex-direction: column; }
+#root { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+main { width: 100%; max-width: 720px; margin: 0 auto; padding: 0 12px 24px; }
 h1 { font-size: 1.15rem; margin: 0; }
 h2 { font-size: 1rem; margin: 0 0 8px; }
 button, input, textarea, select { font: inherit; color: inherit; }
@@ -21,10 +23,13 @@ button:disabled { opacity: .5; cursor: default; }
 button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
 button.danger { background: transparent; color: var(--danger); border-color: var(--danger); }
 button.link { border: none; background: none; color: var(--accent); padding: 0 8px; }
+.icon { flex: none; vertical-align: -.2em; }
+button.icon-only { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; padding: 0 12px; }
 input, textarea, select { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); }
 textarea { resize: vertical; min-height: 72px; }
 label { display: grid; gap: 6px; margin-bottom: 12px; }
 .bar { display: flex; align-items: center; gap: 8px; padding: 10px 0; background: var(--bg); justify-content: space-between; }
+.bar-actions { display: flex; flex: none; gap: 8px; }
 .heading { flex: 1; min-width: 0; }
 .heading h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status { color: var(--muted); font-size: .85rem; margin: 2px 0 0; }
@@ -103,9 +108,14 @@ legend { font-weight: 600; margin-bottom: 8px; white-space: pre-wrap; }
 .commands { list-style: none; padding: 0; margin: 0; }
 .commands summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; overflow: hidden; }
 .commands summary code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; }
-.notify { margin-bottom: 12px; } .notify .hint { margin: 8px 0 0; }
+.notify .hint { margin: 8px 0 0; }
 .notify button[aria-pressed="true"] { border-color: var(--ok); color: var(--ok); }
-.composer { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0 calc(8px + env(safe-area-inset-bottom)); margin-top: 12px; }
+/* A session fills the screen, so a short chat still has its composer at the bottom. A long one scrolls under it. */
+.session { flex: 1; display: flex; flex-direction: column; }
+.session:has(> .composer) { padding-bottom: 0; }
+.session > button { align-self: flex-start; }
+.composer { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0 calc(8px + env(safe-area-inset-bottom)); margin-top: auto; }
+.composer > .hint:last-child { margin: 0; }
 .pair { padding-top: 32px; display: grid; gap: 8px; }
 .pair img { margin: 0 auto; }
 .loading { padding-top: 40vh; text-align: center; color: var(--muted); }
@@ -113,12 +123,11 @@ legend { font-weight: 600; margin-bottom: 8px; white-space: pre-wrap; }
 .top { position: sticky; top: 0; z-index: 2; margin: calc(-1 * env(safe-area-inset-top)) -12px 12px; padding: env(safe-area-inset-top) 12px 0; background: var(--bg); border-bottom: 1px solid var(--border); }
 .top .tabs { margin: 0 -12px; padding: 2px 12px 8px; }
 .tabs button { flex: none; white-space: nowrap; }
-.tabs-row { display: flex; align-items: flex-start; gap: 8px; } .tabs-row > button { flex: none; margin-top: 2px; }
-.top .tabs-row .tabs { flex: 1; min-width: 0; margin-right: 0; padding-right: 0; }
 .tabs.inner { margin: 12px 0; gap: 4px; }
 .tabs.inner button { padding: 0 12px; font-size: .9rem; border-color: transparent; background: none; }
 .tabs.inner button[aria-selected="true"] { border-color: var(--border); background: var(--surface); }
-.computer { min-height: 32px; padding: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings > section { padding: 14px 0; border-top: 1px solid var(--border); }
+.settings > section > p { margin: 0 0 8px; } .settings > section > :last-child { margin-bottom: 0; }
 main > section { min-width: 0; }
 a { color: var(--accent); }
 a.button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: inherit; text-decoration: none; }

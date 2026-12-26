@@ -14,6 +14,9 @@ export function optionRows(snapshot: Pick<Snapshot, "provider">, controls: Contr
     ...(controls.budget?.kind === "limited" ? [["Budget", budgetLabel(controls.budget)] as [string, string]] : [])];
 }
 
+/** Why a new session that selects Kupo has no routing or context window to choose yet. */
+export const NEW_SESSION_KUPO_NOTE = "Kupo starts with Balanced routing. Change its routing and context window in the session's options once it exists, where your computer says what is ready.";
+
 /** The compact line of a session's options with the button that opens their pickers. */
 export function OptionsLine({ label, rows, onChange }: { label: string; rows: readonly (readonly [string, string])[]; onChange: () => void }) {
   return (

@@ -102,11 +102,11 @@ test("copies prompts, replies and code blocks", async ({ page, context }) => {
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
   const reply = conversation.getByRole("listitem").filter({ hasText: "The README is tidier." });
   await reply.getByRole("button", { name: "Copy message" }).click();
-  await expect(reply.getByRole("button", { name: "Copy message: copied" })).toHaveText("Copied");
+  await expect(reply.getByRole("button", { name: "Copy message: copied" })).toBeVisible();
   expect(await clipboard()).toContain("## Done\n\nThe README is tidier. See [the sample guide](https://example.com/guide)");
   await reply.getByRole("button", { name: "Copy code" }).click();
   expect(await clipboard()).toBe("npm run demo");
-  await expect(reply.getByRole("button", { name: "Copy message" })).toHaveText("Copy");
+  await expect(reply.getByRole("button", { name: "Copy message", exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: "Prompt" }).fill("Check the links too.");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const prompt = conversation.getByRole("listitem").filter({ hasText: "Check the links too." });
@@ -259,6 +259,7 @@ for (const [code, status] of [["device_unknown", 401], ["device_identity", 403]]
 
 test("unpairs from the phone", async ({ page }) => {
   await pair(page);
+  await page.getByRole("button", { name: "Settings" }).click();
   page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Unpair" }).click();
   await expect(page.getByText("This phone was unpaired.")).toBeVisible();
@@ -296,6 +297,7 @@ test("turns notifications on and off through the Android shell, and opens the se
     } });
   });
   await pair(page);
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Turn on notifications" }).click();
   await page.getByRole("button", { name: "Notifications on" }).click();
   await expect(page.getByRole("button", { name: "Turn on notifications" })).toBeVisible();

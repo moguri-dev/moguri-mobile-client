@@ -2,6 +2,7 @@ import { sessionLocalFolder, type Session, type Snapshot, type TerminalState } f
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { useAction } from "./hooks.ts";
+import { IconButton } from "./Icon.tsx";
 import { appendChunk, shortenFolder, terminalView } from "./terminal-text.ts";
 
 const LIVE: readonly TerminalState["status"][] = ["starting", "reattaching", "running"];
@@ -91,7 +92,7 @@ function LiveTerminal({ client, terminal, folder }: { client: PhoneClient; termi
       <div className="actions">
         {KEYS.map((key) => <button key={key.label} type="button" aria-label={"spoken" in key ? key.spoken : undefined} onClick={() => press(key)}>{key.label}</button>)}
         {(shortened || fullPaths) && <button type="button" aria-pressed={fullPaths} onClick={() => setFullPaths(!fullPaths)}>Full paths</button>}
-        <button type="button" className="danger" disabled={close.busy} onClick={() => void close.run(() => client.command({ type: "terminal.close", terminalId: terminal.id }))}>Close</button>
+        <IconButton icon="Close" label="Close" className="danger" disabled={close.busy} onClick={() => void close.run(() => client.command({ type: "terminal.close", terminalId: terminal.id }))} />
       </div>
       <p className="hint">Plain output only. Full-screen programs such as editors need the terminal on your computer.</p>
       {(input.error ?? close.error ?? readError) && <p className="error" role="alert">{input.error ?? close.error ?? readError}</p>}

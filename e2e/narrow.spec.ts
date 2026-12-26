@@ -49,3 +49,27 @@ for (const colorScheme of ["light", "dark"] as const) {
     await shot(page, `narrow-${colorScheme}-ask-moguri`);
   });
 }
+
+test("keeps the composer at the bottom of a 320 px screen, in an empty chat and in a long one", async ({ page }) => {
+  gateway = await pairedPhone(page);
+  const composer = page.getByRole("region", { name: "Composer" });
+  /** How far the composer's bottom edge is from the bottom of the screen. */
+  const gap = async () => {
+    const box = await composer.boundingBox();
+    return box ? Math.abs(await page.evaluate(() => innerHeight) - (box.y + box.height)) : Infinity;
+  };
+  await page.getByRole("button", { name: "New session" }).click();
+  await page.getByRole("list", { name: "Where to start" }).getByRole("button", { name: "Free chat" }).click();
+  await expect(page.getByRole("textbox", { name: "Prompt" })).toBeVisible();
+  await expect.poll(gap, "the composer of an empty chat ends at the bottom of the screen").toBeLessThanOrEqual(2);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1), "an empty chat needs no scrolling").toBe(true);
+  await expectTouchTargets(page.getByRole("main").locator("button, .file-button"));
+  await shot(page, "narrow-empty-chat");
+
+  await page.getByRole("button", { name: "Back to list" }).click();
+  await openSession(page, /Tidy the demo README/);
+  await expect(page.getByRole("textbox", { name: "Prompt" })).toBeVisible();
+  await expect.poll(gap, "the composer of a long chat stays at the bottom of the screen").toBeLessThanOrEqual(2);
+  await expect(composer).toBeInViewport();
+  await shot(page, "narrow-long-chat");
+});

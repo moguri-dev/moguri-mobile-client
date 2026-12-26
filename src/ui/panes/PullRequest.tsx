@@ -2,6 +2,7 @@ import type { GithubAction, GithubItem, Session, Snapshot } from "@moguri-dev/sd
 import { useState, type FormEvent } from "react";
 import { githubWritable, type GithubPages, type GithubSelection, type SessionGithub } from "../../gateway/github.ts";
 import { useRead, type PaneRead } from "../hooks.ts";
+import { IconButton } from "../Icon.tsx";
 import { RichText } from "../RichText.tsx";
 import { Sheet } from "../Sheet.tsx";
 import { Tabs } from "../Tabs.tsx";
@@ -65,7 +66,7 @@ export function PullRequest({ github, session, snapshot, selection, reload, refr
             <button type="button" disabled={!allowed || write.busy} onClick={() => send(`Delete branch ${item.head}`, { kind: "github.branch.delete", ...target, branch: item.head! })}>Delete branch</button>}
           <button type="button" disabled={!allowed || write.busy} onClick={() => setMenu("revert")}>Revert</button>
         </>}
-        <button type="button" disabled={refreshing || write.busy} onClick={() => { reload(); checks.reload(); timeline.reload(); commits.reload(); }}>{refreshing ? "Refreshing…" : "Refresh"}</button>
+        <IconButton icon="Refresh" label={refreshing ? "Refreshing…" : "Refresh"} disabled={refreshing || write.busy} onClick={() => { reload(); checks.reload(); timeline.reload(); commits.reload(); }} />
         {item.url && <a className="button" href={item.url} target="_blank" rel="noopener noreferrer">Open on GitHub</a>}
       </div>
       {!allowed && <p className="hint">This session cannot change GitHub. Use an agent session on this computer that is not read-only.</p>}

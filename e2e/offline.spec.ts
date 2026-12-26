@@ -26,7 +26,7 @@ async function expectFrame(page: Page, name: string) {
   await expect(page.getByRole("heading", { name: "Moguri", level: 1 })).toBeVisible();
   await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox", "Sessions"]);
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
-  for (const button of ["Try again", "About", "Unpair"]) expect((await page.getByRole("button", { name: button }).boundingBox())?.height, `${button} is a 44 px target`).toBeGreaterThanOrEqual(44);
+  for (const button of ["Try again", "Settings"]) expect((await page.getByRole("button", { name: button }).boundingBox())?.height, `${button} is a 44 px target`).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} fits the screen`).toBe(true);
   if (process.env.MOGURI_SHOTS) await page.screenshot({ path: `${process.env.MOGURI_SHOTS}/${test.info().project.name}-${name}.png` });
 }
@@ -58,11 +58,14 @@ for (const colorScheme of ["dark", "light"] as const) {
   });
 }
 
-test("opens About while the computer is asleep", async ({ page }) => {
+test("opens Settings and About while the computer is asleep", async ({ page }) => {
   await pair(page);
   gateway.sleep();
   await page.reload();
-  await page.getByRole("button", { name: "About" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  await expect(page.getByRole("region", { name: "New sessions" }).getByText("This needs your computer. It shows here once your computer answers.")).toBeVisible();
+  expect((await page.getByRole("button", { name: "Unpair" }).boundingBox())?.height, "Unpair is a 44 px target").toBeGreaterThanOrEqual(44);
   await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
   const versions = page.getByRole("region", { name: "Versions" });
   await expect(versions.getByText("Computer's protocol").locator("xpath=following-sibling::dd")).toHaveText("unknown");
@@ -136,6 +139,7 @@ test("the Android shell can switch computers while this one does not answer", as
   await expect(banner(page)).toContainText("Offline.");
   await expectFrame(page, "asleep-android");
   await page.locator(".banner").getByRole("button", { name: "Switch computer" }).click();
-  await page.getByRole("button", { name: "Home. Switch computer" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("region", { name: "Computer" }).getByRole("button", { name: "Switch computer" }).click();
   expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual(["list", "list"]);
 });

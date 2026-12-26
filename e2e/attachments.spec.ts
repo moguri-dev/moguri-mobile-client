@@ -180,7 +180,7 @@ test.describe("in the Android shell", () => {
     await page.addInitScript(`window.MoguriAndroid = { ${released} }`);
     await page.reload();
     await openSession(page, /Tidy the demo README/);
-    await expect(composer(page).getByText("If Photo or File opens nothing, this version of the Android app has no file picker yet. Update the app, or open this address in your browser to attach.")).toBeVisible();
+    await expect(composer(page).getByText("If the photo or file button opens nothing, this version of the Android app has no file picker yet. Update the app, or open this address in your browser to attach.")).toBeVisible();
     await shot(page, "android-no-file-picker");
     await page.addInitScript(`window.MoguriAndroid = { ${released}, appInfo: () => JSON.stringify({ versionName: "1.6.0", fileChooser: true }) }`);
     await page.reload();

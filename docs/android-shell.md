@@ -13,13 +13,13 @@ The shell appends `MoguriAndroid/<versionName>` to the WebView's user agent. **A
 | Member | In | Used for |
 | --- | --- | --- |
 | `notificationsEnabled(): boolean` | every shell | The state of the notification switch |
-| `enableNotifications(origin, token, profileId, protocolVersion): void` | every shell | Turning notifications on. Called again on every load while they are on, so the shell always has the current credential and protocol version. |
+| `enableNotifications(origin, token, profileId, protocolVersion): void` | every shell | Turning notifications on, with the switch under **Settings**. Called again on every load while they are on, so the shell always has the current credential and protocol version. |
 | `disableNotifications(): void` | every shell | Turning them off |
 | `computerName?(): string` | shells with several computers | The name in the header |
-| `openComputers?(): void` | shells with several computers | **Switch computer**, in the header and in the offline banner |
-| `appInfo?(): string` | newer shells | **About**, and the sentence under the notification switch |
+| `openComputers?(): void` | shells with several computers | **Switch computer**, under **Settings** and in the offline banner |
+| `appInfo?(): string` | newer shells | **About**, and the sentence under the notification switch in **Settings** |
 | `reportProtocolVersion?(protocolVersion: number): void` | newer shells | Called once per page load with the client's `PROTOCOL_VERSION`, so the shell's own About can show it even while notifications are off |
-| `openAbout?(): void` | newer shells | **About the Android app** on the About screen |
+| `openAbout?(): void` | newer shells | **About the Android app**, under **About** in **Settings** |
 
 Released shells lack the optional members. The client checks each one with `typeof ... === "function"` before it calls it, and a call that throws is logged and treated as absent.
 
@@ -47,9 +47,9 @@ A JSON object as text:
 
 ### `fileChooser`
 
-`appInfo()` may add `"fileChooser": true`. It says that the shell opens the phone's file picker when the page activates an `<input type="file">`, which the composer's **Photo** and **File** buttons are. A WebView does nothing for such an input unless the shell's `WebChromeClient` implements `onShowFileChooser`, and the page gets no event when nothing happens, so it cannot find this out by itself.
+`appInfo()` may add `"fileChooser": true`. It says that the shell opens the phone's file picker when the page activates an `<input type="file">`, which the composer's photo and file buttons are. A WebView does nothing for such an input unless the shell's `WebChromeClient` implements `onShowFileChooser`, and the page gets no event when nothing happens, so it cannot find this out by itself.
 
-Released shells set only a `WebViewClient` on the main WebView and have no `onShowFileChooser`. In them **Photo** and **File** open nothing. The client therefore shows a sentence under those buttons in every shell that does not send `fileChooser: true`, saying to update the app or to open the address in a browser, and **About** has a **File picker** line. Long pasted text still becomes an attachment in every shell, because it needs no picker.
+Released shells set only a `WebViewClient` on the main WebView and have no `onShowFileChooser`. In them the photo and file buttons open nothing. The client therefore shows a sentence under those buttons in every shell that does not send `fileChooser: true`, saying to update the app or to open the address in a browser, and **About** has a **File picker** line. Long pasted text still becomes an attachment in every shell, because it needs no picker.
 
 What the shell has to add:
 
@@ -62,4 +62,4 @@ The system picker needs no storage or camera permission. Offering the camera dir
 
 ## Testing
 
-Unit tests and Playwright specs set a mocked `window.MoguriAndroid` and user agent (`tests/about.test.ts`, `tests/notifications.test.tsx`, `e2e/about.spec.ts`, `e2e/attachments.spec.ts`, `e2e/offline.spec.ts`, `e2e/phone.spec.ts`). Nothing here runs against a real APK.
+Unit tests and Playwright specs set a mocked `window.MoguriAndroid` and user agent (`tests/about.test.ts`, `tests/notifications.test.tsx`, `tests/settings.test.tsx`, `e2e/about.spec.ts`, `e2e/attachments.spec.ts`, `e2e/offline.spec.ts`, `e2e/phone.spec.ts`). Nothing here runs against a real APK.

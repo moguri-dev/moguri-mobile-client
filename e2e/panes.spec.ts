@@ -223,6 +223,10 @@ test("names the computer and opens the Android shell's list of computers", async
   });
   await page.goto(`${gateway.origin}/#pair=abcd-1234`);
   await page.getByRole("button", { name: "Pair" }).click();
-  await page.getByRole("button", { name: "Home. Switch computer" }).click();
+  await expect(page.locator(".bar .status")).toHaveText("Home");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const computer = page.getByRole("region", { name: "Computer" });
+  await expect(computer.getByText("Home", { exact: true })).toBeVisible();
+  await computer.getByRole("button", { name: "Switch computer" }).click();
   expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual(["list"]);
 });

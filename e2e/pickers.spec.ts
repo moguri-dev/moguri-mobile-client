@@ -53,6 +53,36 @@ test("goes back to the computer's defaults, and then sends no choice at all", as
   expect(gateway.commands[0]?.command).toEqual({ type: "session.create", projectId: null });
 });
 
+test("starts new sessions from the defaults saved on the phone, and tells the computer nothing until one starts", async ({ page }) => {
+  await page.getByRole("button", { name: "Settings" }).click();
+  const defaults = page.getByRole("region", { name: "New sessions" });
+  await expect(defaults.getByRole("radio", { name: "Same as on your computer" })).toBeChecked();
+  await expect(await options(defaults, "Defaults on your computer", ["Model", "Effort", "Runs on"])).toHaveText(["Fixture Model", "Medium", "Local"]);
+  await defaults.getByRole("radio", { name: "Custom" }).check();
+  const sheet = await openOptions(page);
+  await sheet.getByLabel("Model", { exact: true }).selectOption({ label: "Fixture Small" });
+  await sheet.getByRole("button", { name: "Done" }).click();
+  const saved = (root: Page | typeof defaults) => root.getByRole("group", { name: "Your defaults on this phone" }).locator("dd").first();
+  await expect(saved(defaults)).toHaveText("Fixture Small");
+  await expectTouchTargets(page.getByRole("main").locator("button"));
+  await shot(page, "settings-custom-defaults");
+  expect(gateway.commands).toHaveLength(0);
+
+  await page.reload();
+  await page.getByRole("button", { name: "New session" }).click();
+  await expect(saved(page)).toHaveText("Fixture Small");
+  await expect(page.getByText(/It uses the defaults you saved on this phone in Settings/)).toBeVisible();
+  await page.getByRole("button", { name: "Use the computer's defaults" }).click();
+  await expect(await options(page, "Defaults on your computer", ["Model", "Effort", "Runs on"])).toHaveText(["Fixture Model", "Medium", "Local"]);
+  await page.getByRole("button", { name: "Use your saved defaults" }).click();
+  await expect(saved(page)).toHaveText("Fixture Small");
+  await page.getByRole("list", { name: "Where to start" }).getByRole("button", { name: "Free chat" }).click();
+  await expect(page.getByRole("textbox", { name: "Prompt" })).toBeVisible();
+  const create = gateway.commands[0]!.command as { overrides?: Record<string, unknown> };
+  expect(create).toMatchObject({ type: "session.create", projectId: null, overrides: { modelId: "fixture-small" } });
+  expect(Object.keys(create.overrides ?? {}).filter((key) => ["autonomy", "automaticApprovals", "verbosity"].includes(key))).toEqual([]);
+});
+
 test("changes the effort, context window, Env and budget of a session, one choice at a time", async ({ page }) => {
   await openSession(page, /Tidy the demo README/);
   const before = session("session-done").controls, line = page.getByRole("region", { name: "Composer" });
