@@ -3,6 +3,7 @@ import { useCallback, useState, type ChangeEvent } from "react";
 import { androidApp } from "../gateway/computer.ts";
 import { attachmentName, encodeFile, formatBytes, PICTURE_TYPES, screenFiles } from "../gateway/files.ts";
 import { refusalText } from "../gateway/refusals.ts";
+import { Icon, IconButton } from "./Icon.tsx";
 
 const PENDING: Record<PendingAttachment["status"], string> = { reading: "Reading on this phone…", review: "Waiting for review…", attaching: "Sending to your computer…" };
 const isDocument = (name: string): boolean => /\.(pdf|docx|xlsx)$/i.test(name);
@@ -21,7 +22,7 @@ export function AttachmentList({ attachments, pending, disabled, onRemove, onCan
           <li key={attachment.id}>
             <span className="name">{name}</span>
             <span className="detail">{formatBytes(attachment.bytes)}</span>
-            {onRemove && <button type="button" className="link" disabled={disabled} aria-label={`Remove ${name}`} onClick={() => onRemove(attachment)}>Remove</button>}
+            {onRemove && <IconButton icon="Trash" label={`Remove ${name}`} className="link" disabled={disabled} onClick={() => onRemove(attachment)} />}
           </li>
         );
       })}
@@ -51,10 +52,10 @@ export function AttachButtons({ disabled, onFiles }: { disabled: boolean; onFile
   return (
     <>
       <div className="attach" role="group" aria-label="Attach">
-        <label className={disabled ? "file-button disabled" : "file-button"}>Photo<input type="file" accept={PICTURE_TYPES} multiple disabled={disabled} aria-label="Attach photos" onChange={picked} /></label>
-        <label className={disabled ? "file-button disabled" : "file-button"}>File<input type="file" multiple disabled={disabled} aria-label="Attach files" onChange={picked} /></label>
+        <label className={disabled ? "file-button disabled" : "file-button"} title="Attach photos"><Icon name="Image" /><input type="file" accept={PICTURE_TYPES} multiple disabled={disabled} aria-label="Attach photos" onChange={picked} /></label>
+        <label className={disabled ? "file-button disabled" : "file-button"} title="Attach files"><Icon name="File" /><input type="file" multiple disabled={disabled} aria-label="Attach files" onChange={picked} /></label>
       </div>
-      {shell && shell.details?.fileChooser !== true && <p className="hint">If Photo or File opens nothing, this version of the Android app has no file picker yet. Update the app, or open this address in your browser to attach.</p>}
+      {shell && shell.details?.fileChooser !== true && <p className="hint">If the photo or file button opens nothing, this version of the Android app has no file picker yet. Update the app, or open this address in your browser to attach.</p>}
     </>
   );
 }

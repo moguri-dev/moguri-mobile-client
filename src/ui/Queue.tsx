@@ -5,6 +5,7 @@ import { attachmentName } from "../gateway/files.ts";
 import { AttachButtons, AttachmentList, PickingNotes, usePicking } from "./Attachments.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { useAction } from "./hooks.ts";
+import { IconButton } from "./Icon.tsx";
 import { canEditQueued, movedQueue } from "./model.ts";
 
 interface Edit { id: string; original: string; text: string; attachments: Attachment[] }
@@ -51,13 +52,13 @@ export function Queue({ client, session }: { client: PhoneClient; session: Sessi
                 {item.attachments.length > 0 && <p className="sent-attachments">Attached: {item.attachments.map(attachmentName).join(", ")}</p>}
                 <div className="actions">
                   <button disabled={busy} onClick={() => void run(() => client.command({ type: "queue.send-now", sessionId, messageId: item.id, expectedRevision }))}>Send now</button>
-                  {canEditQueued(item) && <button disabled={busy || edit !== null} onClick={() => setEdit({ id: item.id, original: item.text, text: item.text, attachments: item.attachments })}>Edit</button>}
+                  {canEditQueued(item) && <IconButton icon="Edit" label="Edit" disabled={busy || edit !== null} onClick={() => setEdit({ id: item.id, original: item.text, text: item.text, attachments: item.attachments })} />}
                   <CopyButton text={item.text} label="Copy queued prompt" />
-                  <button className="danger" disabled={busy || edit !== null} onClick={() => remove(item)}>Delete</button>
+                  <IconButton icon="Trash" label="Delete" className="danger" disabled={busy || edit !== null} onClick={() => remove(item)} />
                   {queue.length > 1 && (
                     <>
-                      <button aria-label="Move up" disabled={busy || index === 0} onClick={() => move(item, -1)}>↑</button>
-                      <button aria-label="Move down" disabled={busy || index === queue.length - 1} onClick={() => move(item, 1)}>↓</button>
+                      <IconButton icon="Up" label="Move up" disabled={busy || index === 0} onClick={() => move(item, -1)} />
+                      <IconButton icon="Down" label="Move down" disabled={busy || index === queue.length - 1} onClick={() => move(item, 1)} />
                     </>
                   )}
                 </div>

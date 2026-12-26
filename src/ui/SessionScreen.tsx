@@ -1,11 +1,12 @@
 import { isAskMoguriSession, isRepositoryCreationCall, sessionIndicator, sessionTitle, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { AgentCommands } from "./AgentCommands.tsx";
 import { ASK_MOGURI_INTRO, ASK_MOGURI_STARTERS } from "./ask-moguri.ts";
 import { Composer, type Fill } from "./Composer.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { useAction } from "./hooks.ts";
+import { Icon, IconButton, type IconName } from "./Icon.tsx";
 import { describeTool, isBusy, kupoDecisions, openQuestions, sessionPlace } from "./model.ts";
 import { Options } from "./Options.tsx";
 import { CodeChange, WorkItem } from "./panes/GithubPanes.tsx";
@@ -20,12 +21,12 @@ import { Terminal } from "./Terminal.tsx";
 
 type View = "chat" | "terminal" | "commands" | "code" | "files" | "plan" | "work" | "side" | "insights";
 /** The desktop's session panes. Code and files need a repository, a work item needs one project, and a side chat cannot start another. */
-function sessionViews(session: Session): { id: View; label: string }[] {
-  const code = Boolean(session.projectId || session.repositories), views: [View, string, boolean][] = [
-    ["chat", "Chat", true], ["terminal", "Terminal", true], ["commands", "Agent commands", true], ["code", "Code change", code], ["files", "Files", code], ["plan", "Plan", true],
-    ["work", "Work item", Boolean(session.projectId)], ["side", "Side chat", session.kind === "agent"], ["insights", "Insights", true],
+function sessionViews(session: Session): { id: View; label: ReactNode }[] {
+  const code = Boolean(session.projectId || session.repositories), views: [View, string, IconName, boolean][] = [
+    ["chat", "Chat", "Comment", true], ["terminal", "Terminal", "Terminal", true], ["commands", "Agent commands", "Agent", true], ["code", "Code change", "PR", code], ["files", "Files", "Files", code],
+    ["plan", "Plan", "Plan", true], ["work", "Work item", "Issue", Boolean(session.projectId)], ["side", "Side chat", "SideChat", session.kind === "agent"], ["insights", "Insights", "Insights", true],
   ];
-  return views.filter(([, , shown]) => shown).map(([id, label]) => ({ id, label }));
+  return views.filter(([, , , shown]) => shown).map(([id, label, icon]) => ({ id, label: <><Icon name={icon} /> {label}</> }));
 }
 
 export function SessionScreen({ client, snapshot, session, onBack, onOpenSession }: {
@@ -52,15 +53,14 @@ export function SessionScreen({ client, snapshot, session, onBack, onOpenSession
     <main className="session">
       <div className="top">
         <header className="bar">
-          <button className="link" onClick={onBack} aria-label="Back to list">‹ Back</button>
+          <IconButton icon="Back" label="Back to list" className="link" onClick={onBack} />
           <div className="heading">
             <h1><SessionName project={sessionPlace(snapshot, session)} title={sessionTitle(session)} /></h1>
             <p className="status">{indicator.label}</p>
           </div>
           {isBusy(session) && (
-            <button className="danger" disabled={stop.busy || session.status === "stopping"} onClick={() => void stop.run(() => client.command({ type: "session.stop", sessionId: session.id }))}>
-              {session.status === "stopping" ? "Stopping…" : "Stop"}
-            </button>
+            <IconButton icon="Stop" label={session.status === "stopping" ? "Stopping…" : "Stop"} className="danger" disabled={stop.busy || session.status === "stopping"}
+              onClick={() => void stop.run(() => client.command({ type: "session.stop", sessionId: session.id }))} />
           )}
         </header>
         {stop.error && <p className="error" role="alert">{stop.error}</p>}
@@ -82,7 +82,7 @@ export function SessionScreen({ client, snapshot, session, onBack, onOpenSession
         {questions.length > 0 && <Questions client={client} questions={questions} />}
         <Queue client={client} session={session} />
         {writable ? <Composer client={client} session={session} fill={fill} options={<SessionControls client={client} snapshot={snapshot} session={session} />} />
-          : <><Options label="Session options" rows={optionRows(snapshot, session.controls)} /><p className="hint">This session is read-only.</p></>}
+          : <div className="composer"><Options label="Session options" rows={optionRows(snapshot, session.controls)} /><p className="hint">This session is read-only.</p></div>}
       </>}
     </main>
   );

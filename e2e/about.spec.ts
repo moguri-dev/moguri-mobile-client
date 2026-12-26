@@ -12,7 +12,7 @@ test.afterEach(async () => { await gateway.close(); });
 async function openAbout(page: Page) {
   await page.goto(`${gateway.origin}/#pair=abcd-1234`);
   await page.getByRole("button", { name: "Pair" }).click();
-  await page.getByRole("button", { name: "About" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
   const versions = page.getByRole("region", { name: "Versions" });
   return { versions, fact: (name: string) => versions.getByText(name, { exact: true }).locator("xpath=following-sibling::dd") };
@@ -54,7 +54,7 @@ test("says so when the computer runs the service without the desktop app, or is 
   await expect(fact("Computer's Moguri SDK")).toHaveText("0.36.1");
   gateway.reportVersions(null);
   await page.reload();
-  await page.getByRole("button", { name: "About" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   await expect(fact("Computer's Moguri")).toHaveText("unknown (this Moguri is too old to report it)");
   await expect(versions.getByText("Computer's Moguri SDK")).toHaveCount(0);
 });
@@ -68,9 +68,10 @@ test.describe("in the Android shell", () => {
     await expect(fact("Android app")).toHaveText("1.4.2-fixture");
     await expect(versions.getByText("WebView", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "About the Android app" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Back to list" }).click();
     await expect(page.getByRole("button", { name: "Notifications on" })).toBeVisible();
     await expect(page.getByText(/Notifications arrive/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Back to list" }).click();
+    await expect(page.getByRole("tab", { name: /Inbox/ })).toBeVisible();
   });
   test("uses what a newer shell says about itself, tells it the protocol once and opens its About", async ({ page }) => {
     await page.addInitScript(`window.shellCalls = []; window.MoguriAndroid = { ${released},
@@ -87,7 +88,6 @@ test.describe("in the Android shell", () => {
     expect((await android.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await android.click();
     expect(await page.evaluate(() => (window as unknown as { shellCalls: string[] }).shellCalls)).toEqual([`protocol ${PROTOCOL_VERSION}`, "about"]);
-    await page.getByRole("button", { name: "Back to list" }).click();
     await expect(page.getByText("Notifications arrive at once while this app is open, and within about 10 minutes otherwise (later while the phone is idle).")).toBeVisible();
     await shot(page, "android-notification-hint");
   });

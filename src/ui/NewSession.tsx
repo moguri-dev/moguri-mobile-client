@@ -4,15 +4,24 @@ import type { PhoneClient } from "../gateway/client.ts";
 import { ASK_MOGURI_INTRO } from "./ask-moguri.ts";
 import { overridesFor, startupControls } from "./controls.ts";
 import { useAction } from "./hooks.ts";
+import { IconButton } from "./Icon.tsx";
 import { ASK_MOGURI, isKupo, startupOptions } from "./model.ts";
-import { OptionsLine, optionRows, OptionsSheet } from "./SessionOptions.tsx";
+import { savedControls, type SavedDefaults } from "./session-defaults.ts";
+import { NEW_SESSION_KUPO_NOTE, OptionsLine, optionRows, OptionsSheet } from "./SessionOptions.tsx";
 
-export function NewSession({ client, snapshot, onBack, onCreated }: { client: PhoneClient; snapshot: Snapshot; onBack: () => void; onCreated: (sessionId: string) => void }) {
+export function NewSession({ client, snapshot, saved, onBack, onCreated }: {
+  client: PhoneClient; snapshot: Snapshot;
+  /** The defaults kept on this phone in Settings, or null when new sessions follow the computer. */
+  saved: SavedDefaults | null;
+  onBack: () => void; onCreated: (sessionId: string) => void;
+}) {
   const { busy, error, run } = useAction();
-  // What the user picked on top of the computer's defaults. Null until they pick something, so the defaults stay the computer's own.
+  // What the user picked for this one session. Null until they pick something, so it starts from the phone's saved defaults or the computer's own.
   const [chosen, setChosen] = useState<Controls | null>(null), [picking, setPicking] = useState(false);
   const general = useMemo(() => startupControls(snapshot, null), [snapshot]);
-  const controls = chosen ?? general, overrides = overridesFor(general, controls);
+  const phone = useMemo(() => saved && savedControls(snapshot, general, saved), [snapshot, general, saved]);
+  // Only what differs from the computer's defaults is sent, whether it was saved on the phone or picked here.
+  const controls = chosen ?? phone?.controls ?? general, overrides = overridesFor(general, controls), usesSaved = phone !== null && chosen === null;
   const start = (projectId: string | null, reference?: "moguri") => void run(async () => {
     // The computer checks every choice before it creates anything, so a refused one leaves no session behind.
     const { id } = await client.command({ type: "session.create", projectId, ...(overrides ? { overrides } : {}), ...(reference ? { reference } : {}) });
@@ -35,14 +44,19 @@ export function NewSession({ client, snapshot, onBack, onCreated }: { client: Ph
   return (
     <main className="new-session">
       <header className="bar">
-        <button className="link" onClick={onBack} aria-label="Back to list">‹ Back</button>
+        <IconButton icon="Back" label="Back to list" className="link" onClick={onBack} />
         <div className="heading"><h1>New session</h1></div>
       </header>
-      <p className="hint">Pick a project, or start a free chat without one. {overrides ? "It starts with what you chose here; everything else comes from the defaults set on your computer." : "It uses the defaults set on your computer."}</p>
-      <OptionsLine label={overrides ? "Options for this session" : "Defaults on your computer"} rows={optionRows(snapshot, controls)} onChange={() => setPicking(true)} />
-      {overrides && <div className="actions"><button type="button" className="link" onClick={() => setChosen(null)}>Use the computer's defaults</button></div>}
+      <p className="hint">Pick a project, or start a free chat without one. {usesSaved ? "It uses the defaults you saved on this phone in Settings; everything else comes from the defaults set on your computer."
+        : overrides ? "It starts with what you chose here; everything else comes from the defaults set on your computer." : "It uses the defaults set on your computer."}</p>
+      {usesSaved && phone.notes.map((note) => <p key={note} className="notice" role="status">{note}</p>)}
+      <OptionsLine label={usesSaved ? "Your defaults on this phone" : overrides ? "Options for this session" : "Defaults on your computer"} rows={optionRows(snapshot, controls)} onChange={() => setPicking(true)} />
+      {(overrides || phone && !usesSaved) && <div className="actions">
+        {overrides && <button type="button" className="link" onClick={() => setChosen(phone ? general : null)}>Use the computer's defaults</button>}
+        {phone && !usesSaved && <button type="button" className="link" onClick={() => setChosen(null)}>Use your saved defaults</button>}
+      </div>}
       {picking && <OptionsSheet snapshot={snapshot} controls={controls} routing={null} busy={false} error={null} locked={null} onChange={setChosen} onClose={() => setPicking(false)}
-        kupoNote={kupo ? "Kupo starts with Balanced routing. Change its routing and context window in the session's options once it exists, where your computer says what is ready." : null} />}
+        kupoNote={kupo ? NEW_SESSION_KUPO_NOTE : null} />}
       {error && <p className="error" role="alert">{error}</p>}
       {snapshot.projects.length > 1 && <input type="search" aria-label="Search projects" placeholder="Search projects" value={query} onChange={(event) => setQuery(event.target.value)} />}
       <ul className="list" aria-label="Where to start">

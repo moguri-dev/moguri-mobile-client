@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import type { PhoneClient } from "../../gateway/client.ts";
 import { CopyButton } from "../CopyButton.tsx";
 import { useRead, useWhile } from "../hooks.ts";
+import { IconButton } from "../Icon.tsx";
 import { RichText } from "../RichText.tsx";
 import { DiffFile } from "./Diff.tsx";
 import { kupoDecisionModel, sessionOptions } from "../model.ts";
@@ -28,7 +29,7 @@ export function Changes({ client, session }: { client: PhoneClient; session: Ses
       <RepositoryPicker session={session} value={repository} onChange={setRepository} />
       <PaneStatus read={read} loading="Reading local changes…" />
       {read.value && <>
-        <div className="pane-bar"><strong>{read.value.branch}</strong><button type="button" className="link" onClick={read.reload}>Refresh</button></div>
+        <div className="pane-bar"><strong>{read.value.branch}</strong><IconButton icon="Refresh" label="Refresh" className="link" onClick={read.reload} /></div>
         {read.value.status ? <pre className="status-lines" aria-label="Changed files">{read.value.status}</pre> : <p className="empty">No local changes.</p>}
         {files.map((file) => <DiffFile key={file.path} {...file} open={files.length <= 3} />)}
         {read.value.status && !files.length && <p className="hint">New files are listed above and have no diff yet.</p>}

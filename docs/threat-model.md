@@ -54,6 +54,8 @@ The command scope above limits what the app can send as a command. It does not y
 
 The device token lives in the PWA's `localStorage` for this origin. Anyone who can unlock the phone and open the app can use it. Revoke a lost phone from Moguri on your computer; revocation closes its live connection at once. The service worker caches only the app shell, never API replies.
 
+The defaults you save for new sessions under **Settings** are kept there too: a model, effort, context window, Kupo routing, Env and budget, and nothing of a session. They stay on the phone, the computer's settings never change, the computer still checks every choice when a session starts, and unpairing removes them.
+
 ## Several computers
 
 Each computer's Moguri has its own HTTPS origin on your tailnet, so the browser keeps its credential, cache, service worker and notifications apart from every other one. In a browser, install one app per computer. The Android app keeps a list of computers: each has its own pairing, token and notification connection, and a page learns only the name you gave its own computer. Unpairing or revoking one leaves the others as they are.

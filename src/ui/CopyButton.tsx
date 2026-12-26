@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Icon } from "./Icon.tsx";
 
 /**
  * Copies with the clipboard API, or with a hidden text field where that API is missing (a page served over plain HTTP
@@ -26,7 +27,8 @@ export async function copyText(text: string): Promise<void> {
 
 type Status = "idle" | "copied" | "failed";
 
-export function CopyButton({ text, label = "Copy", idle = "Copy", className }: { text: string; label?: string; idle?: string; className?: string }) {
+/** Shows the copy icon, then a check once copied. With `idle` it shows that wording instead, for a copy that needs saying what it copies. */
+export function CopyButton({ text, label = "Copy", idle, className }: { text: string; label?: string; idle?: string; className?: string }) {
   const [status, setStatus] = useState<Status>("idle");
   useEffect(() => {
     if (status === "idle") return;
@@ -39,8 +41,8 @@ export function CopyButton({ text, label = "Copy", idle = "Copy", className }: {
   };
   return (
     <>
-      <button className={className} aria-label={status === "copied" ? `${label}: copied` : label} onClick={() => void copy()}>
-        {status === "copied" ? "Copied" : idle}
+      <button className={idle ? className : className ? `icon-only ${className}` : "icon-only"} aria-label={status === "copied" ? `${label}: copied` : label} title={idle ? undefined : label} onClick={() => void copy()}>
+        {idle ? status === "copied" ? "Copied" : idle : <Icon name={status === "copied" ? "Check" : "Copy"} />}
       </button>
       {status === "failed" && <span className="error" role="alert">Copying is not available here. Select the text and copy it instead.</span>}
     </>

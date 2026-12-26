@@ -35,7 +35,7 @@ function androidFacts({ version, details }: AndroidApp): [name: string, value: s
     ["Android", details.androidRelease ? `${details.androidRelease}${details.sdkInt === null ? "" : ` (API ${details.sdkInt})`}` : UNKNOWN],
     ["WebView", details.webView ?? UNKNOWN],
     ["Notification checks", details.backgroundCheckMinutes === null ? UNKNOWN : `at once while the app is open, about every ${details.backgroundCheckMinutes} minutes otherwise`],
-    ["File picker", details.fileChooser ? "yes" : "not in this version of the app, so Photo and File open nothing"],
+    ["File picker", details.fileChooser ? "yes" : "not in this version of the app, so the photo and file buttons open nothing"],
   ];
 }
 

@@ -37,6 +37,7 @@ These need the real gateway (moguri-sdk Phase 1) and a personal tailnet, so they
 | --- | --- | --- |
 | `@moguri-dev/sdk` | Typed client, draft editor, session helpers | MIT |
 | React, React DOM | UI | MIT |
+| lucide-react | Icons on buttons and tabs, under the desktop app's icon names | ISC |
 | Vite, `@vitejs/plugin-react` | Build and dev server | MIT |
 | Vitest, Testing Library, jsdom | Unit and integration tests | MIT |
 | Playwright | End-to-end tests and icon rendering | Apache-2.0 |

@@ -5,6 +5,7 @@ import { checkRoom, FILE_LIMITS, longPaste } from "../gateway/files.ts";
 import { sendPrompt } from "../gateway/send.ts";
 import { AttachButtons, AttachmentList, PickingNotes, usePicking } from "./Attachments.tsx";
 import { useAction } from "./hooks.ts";
+import { IconButton } from "./Icon.tsx";
 import { isBusy } from "./model.ts";
 
 /** Text to put into the composer from outside it, such as an Ask Moguri starter. A new object fills it again. */
@@ -61,7 +62,7 @@ export function Composer({ client, session, options, fill }: { client: PhoneClie
             <button className="primary" disabled={blocked} onClick={() => send("steer")}>Steer</button>
             <button disabled={blocked} onClick={() => send("queue")}>Queue</button>
           </>
-        ) : <button className="primary" disabled={blocked} onClick={() => send("auto")}>Send</button>}
+        ) : <IconButton icon="Send" label="Send" className="primary" disabled={blocked} onClick={() => send("auto")} />}
       </div>
       {pending && <p className="hint" role="status">Sending waits until every attachment is ready. Cancel one to send without it.</p>}
       {busy && <p className="hint" role="status">Sending…</p>}
