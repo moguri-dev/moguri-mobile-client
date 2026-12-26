@@ -11,7 +11,7 @@ import { isBusy } from "./model.ts";
 /** Text to put into the composer from outside it, such as an Ask Moguri starter. A new object fills it again. */
 export interface Fill { text: string }
 
-export function Composer({ client, session, options, fill }: { client: PhoneClient; session: Session; options: ReactNode; fill: Fill | null }) {
+export function Composer({ client, session, options, fill, onSent }: { client: PhoneClient; session: Session; options: ReactNode; fill: Fill | null; onSent?: () => void }) {
   // One editor per session; the SDK editor guards concurrent desktop edits and never resends an unconfirmed prompt.
   const editor = useMemo(() => new DraftEditor(client, session.id, session.draft), [client, session.id]);
   useEffect(() => () => {
@@ -46,7 +46,7 @@ export function Composer({ client, session, options, fill }: { client: PhoneClie
     editor.paste(text, selectionStart, selectionEnd).catch((failure: unknown) => console.error("Pasted text was not attached.", failure instanceof Error && "code" in failure ? failure.code : "no code"));
   };
   const busySession = isBusy(session), pending = state.pendingAttachments.length > 0;
-  const send = (delivery: "auto" | "steer" | "queue") => void run(() => sendPrompt(client, editor, delivery)).then((sent) => { if (sent) picking.clear(); });
+  const send = (delivery: "auto" | "steer" | "queue") => void run(() => sendPrompt(client, editor, delivery)).then((sent) => { if (sent) { picking.clear(); onSent?.(); } });
   const blocked = busy || pending || !state.text.trim() && !state.attachments.length;
   return (
     <section className="composer" aria-label="Composer">

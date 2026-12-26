@@ -91,7 +91,7 @@ export function SessionScreen({ client, origin, deviceId, snapshot, session, onB
         <Queue client={client} session={session} />
         <div className="chat-dock">
           <ChatJumps chat={chat} />
-          {writable ? <Composer client={client} session={session} fill={fill} options={<SessionControls client={client} snapshot={snapshot} session={session} />} />
+          {writable ? <Composer client={client} session={session} fill={fill} onSent={chat.toLatest} options={<SessionControls client={client} snapshot={snapshot} session={session} />} />
             : <div className="composer"><Options label="Session options" rows={optionRows(snapshot, session.controls)} /><p className="hint">This session is read-only.</p></div>}
         </div>
         {turnsOpen && <TurnsSheet turns={turns} current={chat.current} onClose={() => setTurnsOpen(false)} onChoose={(turn) => { setTurnsOpen(false); chat.toTurn(turn); }} />}
