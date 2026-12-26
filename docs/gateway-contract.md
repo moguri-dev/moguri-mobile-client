@@ -111,6 +111,7 @@ Besides sessions, questions and attention, the client reads these fields. All bu
 | --- | --- |
 | `protocolVersion` | **About**, and the advice on which side to update when it differs from the client's |
 | `sessions[].controls`, `sessions[].revision` and `provider.models` (`thinkingLevels`, `contextWindow`, `supportedContextWindows`, `environments`, `synthetic`) | The options shown in a session's composer and under Insights, and the choices its pickers offer |
+| `provider.catalogue.providers` (`id`, `name`, `scope`) and each model's `providerId` and `source` | The provider headings of the model picker, found as the computer's model menu finds them. Filtering uses the SDK's `searchModels`. |
 | `policy.allowedEnvs` and `capabilities` | The Envs offered under **Runs on**; one that is not ready is listed with its reason and cannot be chosen |
 | `settings.values.kupo.workflow` | Whether Kupo's routing can be chosen at all (only while it is `auto`) |
 | `settings.values.kupo.decisionModelId` | The model that decides how Kupo routes, shown read-only in the session options and under Insights; absent or `null` reads **Automatic**. A phone cannot change it, and the gateway refuses the `routing.decision-models` query and `/kupo decision MODEL_ID`. |

@@ -60,7 +60,8 @@ describe("Settings", () => {
     await userEvent.click(sessions.getByRole("radio", { name: "Custom" }));
     expect(loadSessionDefaults(ORIGIN, credential.deviceId)).toMatchObject({ env: "Local", modelId: "fixture-model" });
     await userEvent.click(sessions.getByRole("button", { name: "Change session options" }));
-    await userEvent.selectOptions(within(screen.getByRole("dialog", { name: "Session options" })).getByLabelText("Model"), "Fixture Small");
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Session options" })).getByRole("button", { name: "Model Fixture Model" }));
+    await userEvent.click(within(within(screen.getByRole("dialog", { name: "Choose a model" })).getByRole("list", { name: "Fixture Cloud" })).getByRole("button", { name: "Fixture Small" }));
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(within(sessions.getByRole("group", { name: "Your defaults on this phone" })).getByText("Fixture Small")).toBeTruthy();
     expect(loadSessionDefaults(ORIGIN, credential.deviceId)).toMatchObject({ modelId: "fixture-small" });

@@ -38,3 +38,22 @@ export async function expectTouchTargets(controls: Locator) {
     expect(box?.height ?? 0, `${await control.evaluate((element) => `${element.tagName} ${element.getAttribute("aria-label") ?? element.textContent ?? ""}`.trim().slice(0, 60))} is tall enough to tap`).toBeGreaterThanOrEqual(44);
   }
 }
+
+/** The button of a session options sheet that shows the model and opens the model picker. */
+export const modelButton = (sheet: Locator) => sheet.getByRole("button", { name: /^Model / });
+
+/** Opens the model picker from a session options sheet. */
+export async function openModels(sheet: Locator) {
+  await modelButton(sheet).click();
+  const picker = sheet.page().getByRole("dialog", { name: "Choose a model" });
+  await expect(picker.getByRole("searchbox", { name: "Search models" })).toBeFocused();
+  return picker;
+}
+
+/** Picks a model in the picker, under one provider when two offer a model of that name, after typing `search` when given. */
+export async function pickModel(sheet: Locator, name: string, { provider, search }: { provider?: string; search?: string } = {}) {
+  const picker = await openModels(sheet);
+  if (search) await picker.getByRole("searchbox", { name: "Search models" }).fill(search);
+  await (provider ? picker.getByRole("list", { name: provider }) : picker).getByRole("button", { name, exact: true }).click();
+  await expect(picker).toHaveCount(0);
+}

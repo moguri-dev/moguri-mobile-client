@@ -228,3 +228,13 @@ article .button { margin-top: 8px; }
 .ask-moguri { padding: 8px 0 16px; } .ask-moguri p { margin: 0 0 4px; color: var(--muted); }
 .ask-moguri h3 { margin: 12px 0 6px; font-size: .85rem; color: var(--muted); font-weight: 600; }
 .starters { display: flex; flex-wrap: wrap; gap: 8px; } .starters button { text-align: left; }
+/* The model picker: a button that opens a sheet with a search field and the models under their providers. */
+.picker-field { display: grid; gap: 6px; margin-bottom: 4px; }
+.picker { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 0 12px; text-align: left; }
+.picker-value { min-width: 0; overflow-wrap: anywhere; padding-block: 8px; }
+.search-field { display: flex; align-items: center; gap: 4px; }
+.search-field input { flex: 1; min-width: 0; margin: 0; }
+.search-field input::-webkit-search-cancel-button { display: none; }
+.model-group h3 { margin: 4px 0 6px; font-size: .85rem; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
+.sheet .option.model { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.model[aria-current] { border-color: var(--accent); } .model[aria-current] .icon { color: var(--accent); }

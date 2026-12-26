@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { longText, pngBytes } from "../scripts/fake-gateway/samples.ts";
 import type { FakeGateway } from "../scripts/fake-gateway/server.ts";
-import { expectTouchTargets, openSession, pairedPhone, shot } from "./support.ts";
+import { expectTouchTargets, modelButton, openModels, openSession, options, pairedPhone, shot } from "./support.ts";
 
 // The narrowest phone the app supports, in both color schemes: nothing may push the page sideways and every control stays 44 px tall.
 test.use({ viewport: { width: 320, height: 640 } });
@@ -49,6 +49,30 @@ for (const colorScheme of ["light", "dark"] as const) {
     await shot(page, `narrow-${colorScheme}-ask-moguri`);
   });
 }
+
+test("searches the models and picks one on a 320 px screen", async ({ page }) => {
+  gateway = await pairedPhone(page);
+  await openSession(page, /Tidy the demo README/);
+  await page.getByRole("button", { name: "Change session options" }).click();
+  const sheet = page.getByRole("dialog", { name: "Session options" }), picker = await openModels(sheet);
+  const fits = () => picker.evaluate((element) => element.scrollWidth <= element.clientWidth);
+  await expectTouchTargets(picker.locator("input, button"));
+  expect(await fits(), "the model picker does not scroll sideways").toBe(true);
+  await shot(page, "narrow-model-picker");
+  await picker.getByRole("searchbox", { name: "Search models" }).fill("local");
+  await expect(picker.getByRole("heading", { level: 3 })).toHaveText(["Fixture Desk"]);
+  await expect(picker.getByRole("listitem")).toHaveText(["Fixture Local Only"]);
+  await expectTouchTargets(picker.locator("input, button"));
+  expect(await fits(), "the filtered model picker does not scroll sideways").toBe(true);
+  await shot(page, "narrow-model-picker-search");
+  await picker.getByRole("button", { name: "Fixture Local Only", exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(modelButton(sheet)).toHaveText("Fixture Local Only");
+  await expect.poll(() => gateway.snapshot().sessions.find((entry) => entry.id === "session-done")?.controls.modelId).toBe("fixture-local");
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect((await options(page.getByRole("region", { name: "Composer" }), "Session options", ["Model", "Effort", "Runs on"])).first()).toHaveText("Fixture Local Only");
+  await shot(page, "narrow-model-picked");
+});
 
 test("keeps the composer at the bottom of a 320 px screen, in an empty chat and in a long one", async ({ page }) => {
   gateway = await pairedPhone(page);
