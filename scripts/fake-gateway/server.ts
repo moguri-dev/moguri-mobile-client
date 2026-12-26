@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { PHONE_UPLOAD_BODY_BYTES, PHONE_UPLOAD_COMMAND_TYPES, PROTOCOL_VERSION, type Command, type Controls, type PhoneHostVersions, type PlatformQuery, type PublicMessage, type RoutingTurn, type Session, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
+import { PHONE_UPLOAD_BODY_BYTES, PHONE_UPLOAD_COMMAND_TYPES, PROTOCOL_VERSION, runningSessionNames, runningSessions, sessionChildBindings, sessionSubtree, type Command, type Controls, type PhoneHostVersions, type PlatformQuery, type PublicMessage, type RoutingTurn, type Session, type SessionChildrenReview, type SessionInterruption, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
 import { assertPhoneCommand, assertPhoneQuery, PhoneScopeError } from "../../src/gateway/scope.ts";
 import { fakeAttachments } from "./attachments.ts";
 import { FIXTURE_HOST_VERSIONS, FIXTURE_PROFILE, fixtureSnapshot, REFERENCE_ROOT, session as fixtureSession } from "./fixtures.ts";
@@ -45,7 +45,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   const deliveries: { sessionId: string; text: string; attachments: string[] }[] = [];
   let snapshotReads = 0, droppedSnapshots = 0, droppedReplies = 0, pendingReceipts = 0, snapshotGate: Promise<void> = Promise.resolve();
   let asleep: PromiseWithResolvers<void> | null = null, identityDenied = false, protocol = PROTOCOL_VERSION;
-  let hostVersions: PhoneHostVersions | null = FIXTURE_HOST_VERSIONS, referenceBundled = true;
+  let hostVersions: PhoneHostVersions | null = FIXTURE_HOST_VERSIONS, referenceBundled = true, cleanupFails = false;
   // Only the snapshot a phone reads carries the computer's versions; the service's own snapshot has no such field.
   const current = (): Snapshot => ({ ...snapshot, protocolVersion: protocol, ...(hostVersions ? { hostVersions } : {}) });
   const BODY_BYTES = 1024 * 1024;
@@ -102,6 +102,20 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     const now = new Date().toISOString(), session = fixtureSession(randomUUID(), title, { createdAt: now, updatedAt: now, ...change });
     snapshot = { ...snapshot, sessions: [...snapshot.sessions, session] };
     return session;
+  };
+
+  /**
+   * The service's checks before a session is archived or deleted: the attached sessions the phone saw are the ones that exist, they get
+   * the same action, and work that would stop was confirmed. Returns the sessions the action applies to, the session itself first.
+   */
+  const lifecycleTargets = (session: Session, action: "archive" | "delete", review: SessionChildrenReview | undefined, confirmRunning: boolean | undefined): Session[] => {
+    const tree = sessionSubtree(snapshot.sessions, session.id);
+    if (review && review.action !== action) throw new GatewayError(409, "session_children_action", `Choose to ${action} these subsessions or detach them. No session was changed.`);
+    if (tree.length > 1 && !review) throw new GatewayError(409, "session_children_review", "This session has attached subsessions. Review whether to cascade this action or detach them before continuing.");
+    if (JSON.stringify(review?.expected ?? []) !== JSON.stringify(sessionChildBindings(snapshot.sessions, session.id))) throw new GatewayError(409, "session_children_stale", "The attached session tree changed after review. No session was changed; review it again.");
+    const running = confirmRunning ? [] : runningSessions(snapshot.sessions, [], [session.id]);
+    if (running.length) throw new GatewayError(409, "session_running", `${runningSessionNames(running)} ${running.length === 1 ? "is" : "are"} still running. ${action === "archive" ? "Archiving" : "Deleting"} stops ${running.length === 1 ? "its" : "their"} current work. Confirm that you want to stop it to continue; nothing was changed.`);
+    return tree;
   };
 
   const apply = async (device: Device, command: Command): Promise<unknown> => {
@@ -175,6 +189,38 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
       case "session.configure": {
         const session = updateSession(command.sessionId, (session) => ({ controls: configuredControls(snapshot, session, command.expectedRevision, command.controls) }));
         emit("session.configured", session, { actor }); return {};
+      }
+      case "session.archive": {
+        const session = sessionById(command.sessionId);
+        if (command.expectedRevision !== undefined) expect(session.revision, command.expectedRevision);
+        const archivedAt = new Date().toISOString();
+        for (const target of lifecycleTargets(session, "archive", command.children, command.confirmRunning)) {
+          emit("session.archived", updateSession(target.id, (entry) => ({ status: "archived", archivedAt, turnId: null, pendingApproval: null, pendingQuestionId: null,
+            queue: entry.queue.map((item) => ({ ...item, held: true })) })), { actor });
+        }
+        return {};
+      }
+      case "session.restore": {
+        if (sessionById(command.sessionId).status !== "archived") throw new GatewayError(409, "not_archived", "This session is not archived.");
+        emit("session.restored", updateSession(command.sessionId, () => ({ status: "idle", archivedAt: null })), { actor }); return {};
+      }
+      case "session.delete": {
+        const session = sessionById(command.sessionId);
+        expect(session.revision, command.expectedRevision);
+        const gone = new Set(lifecycleTargets(session, "delete", command.children, command.confirmRunning).map((target) => target.id));
+        if (cleanupFails) throw new GatewayError(409, "cleanup_failed", 'The project\'s cleanup script "fixture-cleanup" failed (exit code 1), so the session was kept. Fix the script, or remove the session with skipCleanup.\nfixture cleanup: nothing to stop');
+        snapshot = { ...snapshot, sessions: snapshot.sessions.filter((entry) => !gone.has(entry.id)), questions: snapshot.questions.filter((entry) => !gone.has(entry.sessionId)),
+          attention: snapshot.attention.filter((entry) => !entry.sessionId || !gone.has(entry.sessionId)) };
+        emit("session.deleted", null, { actor, sessionId: session.id }); return {};
+      }
+      case "session.continue": {
+        const session = sessionById(command.sessionId);
+        if (!session.interruption) throw new GatewayError(409, "not_interrupted", "This chat has no interrupted work to continue.");
+        if (session.turnId) throw new GatewayError(409, "session_busy", "This chat is already running again.");
+        const { interruption, ...rest } = session, turnId = interruption.turnId ?? randomUUID();
+        snapshot = { ...snapshot, sessions: snapshot.sessions.map((entry) => entry.id === session.id ? { ...rest, revision: session.revision + 1, status: "running", turnId,
+          messages: [...session.messages, note("Continuing the interrupted work.")] } : entry) };
+        emit("session.interruption_recorded", session, { interruption: null, actor: "user" }); return {};
       }
       case "attachment.image.add":
       case "attachment.upload.add":
@@ -470,6 +516,13 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
       snapshot = { ...snapshot, routings: [...snapshot.routings, { id: `routing-${turnId}`, sessionId, turnId, status: "completed", decision } as RoutingTurn] };
       emit("routing.completed", sessionById(sessionId), {});
     },
+    /** Stops a session's work the way a quit of Moguri does, and tells the phone. */
+    interrupt: (sessionId: string, cause: SessionInterruption["cause"] = "shutdown") => {
+      emit("session.interruption_recorded", updateSession(sessionId, (session) => ({ status: "stopped", turnId: null, pendingApproval: null,
+        interruption: { cause, turnId: session.turnId, queuedItemIds: [], at: new Date().toISOString() } })), { actor: "service" });
+    },
+    /** Makes the project's cleanup script fail, so a deletion is refused and the session is kept. */
+    failCleanup: (fails: boolean) => { cleanupFails = fails; },
     /** A service that runs outside the desktop app has no bundled docs, so Ask Moguri cannot start. */
     withoutReference: () => { referenceBundled = false; },
     /** What the gateway says the computer runs, or null for a gateway that says nothing. */

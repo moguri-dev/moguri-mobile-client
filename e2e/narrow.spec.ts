@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { longText, pngBytes } from "../scripts/fake-gateway/samples.ts";
 import type { FakeGateway } from "../scripts/fake-gateway/server.ts";
 import { expectTouchTargets, modelButton, openModels, openSession, options, pairedPhone, shot } from "./support.ts";
@@ -72,6 +72,48 @@ test("searches the models and picks one on a 320 px screen", async ({ page }) =>
   await sheet.getByRole("button", { name: "Done" }).click();
   await expect((await options(page.getByRole("region", { name: "Composer" }), "Session options", ["Model", "Effort", "Runs on"])).first()).toHaveText("Fixture Local Only");
   await shot(page, "narrow-model-picked");
+});
+
+test("session actions, the delete question, the notice and the archived list fit a 320 px screen", async ({ page }) => {
+  gateway = await pairedPhone(page);
+  await page.getByRole("tab", { name: "Sessions" }).click();
+  const rows = page.getByRole("list", { name: "Sessions", exact: true }).getByRole("listitem");
+  await expectTouchTargets(page.getByRole("main").locator("button"));
+  await shot(page, "narrow-sessions");
+  const fits = (sheet: Locator) => sheet.evaluate((element) => element.scrollWidth <= element.clientWidth);
+  await rows.filter({ hasText: "Tidy the demo README" }).getByRole("button", { name: "Session actions" }).click();
+  const menu = page.getByRole("dialog", { name: "Session actions" });
+  await expectTouchTargets(menu.getByRole("button"));
+  expect(await fits(menu), "the actions sheet does not scroll sideways").toBe(true);
+  await shot(page, "narrow-session-actions");
+  await menu.getByRole("button", { name: "Delete" }).click();
+  const question = page.getByRole("dialog", { name: "Delete session" });
+  await expect(question.getByText("This cannot be undone.")).toBeVisible();
+  await expectTouchTargets(question.getByRole("button"));
+  expect(await fits(question), "the delete question does not scroll sideways").toBe(true);
+  await shot(page, "narrow-session-delete");
+  await question.getByRole("button", { name: "Cancel deletion" }).click();
+  await expect(rows).toHaveCount(4);
+
+  await rows.filter({ hasText: "Tidy the demo README" }).getByRole("button", { name: "Session actions" }).click();
+  await menu.getByRole("button", { name: "Archive" }).click();
+  await expect(page.locator(".toast").getByRole("status")).toHaveText("Archived Tidy the demo README.");
+  await expectTouchTargets(page.locator(".toast").getByRole("button"));
+  await shot(page, "narrow-session-archived");
+  await page.getByRole("button", { name: /^Archived/ }).click();
+  await expect(page.getByRole("list", { name: "Archived sessions", exact: true }).getByRole("listitem")).toHaveCount(1);
+  await expectTouchTargets(page.getByRole("main").locator("button"));
+  await shot(page, "narrow-sessions-archived");
+
+  // The header of a session keeps its title and every button on one row.
+  await page.locator(".toast").getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".toast").getByRole("status")).toHaveText("Restored.");
+  await page.locator(".toast").getByRole("button", { name: "Dismiss" }).click();
+  await page.getByRole("button", { name: /^Archived/ }).click();
+  await rows.getByRole("button", { name: /Draft release notes/ }).click();
+  await expect(page.getByRole("button", { name: "Session actions" })).toBeVisible();
+  await expectTouchTargets(page.locator("header.bar").getByRole("button"));
+  await shot(page, "narrow-session-header");
 });
 
 test("keeps the composer at the bottom of a 320 px screen, in an empty chat and in a long one", async ({ page }) => {

@@ -10,6 +10,8 @@
 - Send a prompt, steer the running turn, queue a prompt or send a queued one now.
 - Edit the text and attachments of queued prompts, change their order or delete them.
 - Stop running work.
+- Archive a session and restore it, and continue work that a quit, a restart or a usage limit interrupted.
+- Delete a session, after a question on the phone. See [Deleting from a phone](#deleting-from-a-phone).
 - Answer structured questions and allow or deny one pending tool call.
 - Mark Inbox items read.
 - With **Phone terminals** on (off by default, set on your computer): open a terminal in a session's own folder, type into this profile's terminals, read their output and close them. This is a shell on your computer running as you, with no approval step, so turn it on only for phones you trust as much as your keyboard.
@@ -30,13 +32,26 @@ Every action is recorded as yours, with the phone's device ID as provenance.
 - Attach anything by naming it: no file path, folder, other session or GitHub address on your computer. Videos cannot be attached from a phone.
 - Save a lasting permission rule ("remember" on an approval is refused).
 - Approve creating a new GitHub repository. The phone can only deny it.
-- Log in to providers or delete sessions or projects.
+- Log in to providers or remove a project.
+- Delete a session without the confirmation, skip a project's cleanup script when deleting, archive or delete several sessions in one step, detach attached sessions, resume a failed workspace or dismiss the reminder of interrupted work.
 - Open a terminal in any other folder, run a project script, or use a terminal at all while **Phone terminals** is off.
 - Commit, stage, rebase, tag, force push or change a remote; publish releases; change repository settings; read CI logs or any repository other than the session project's own.
 - Edit files or the plan, change Kanban cards, or turn pull request automation on or off.
 - Export or import Moguri's settings file, or read settings beyond what the session list needs.
 - See the browser pane. That page lives in the desktop window, can be signed in to your accounts, and has no picture or input stream a phone could use safely.
 - Reach another profile, or reach Moguri at all while your computer sleeps, is offline or has the gateway off. The app shows that state instead of queuing silently.
+
+## Deleting from a phone
+
+Until protocol 140 a phone could not delete or archive anything: a lost or misused phone should not be able to destroy work. Decision D124 in `moguri-dev/moguri-sdk` changed that, so that tidying the session list does not need the computer. What that means for a paired phone:
+
+- **A deleted session is gone**, as when you delete it on the computer: the conversation, its saved draft, queued prompts, session content and the candidates and proposals that came from it. Files, applied code, worktrees and pull requests on GitHub stay. Anyone who can unlock the phone and open the app can do this, so revoke a lost phone under **Settings → Integrations → Phone** on the computer.
+- **The app always asks first.** Delete opens a sheet that names the session, says what is lost and that it cannot be undone. **Cancel deletion** has the focus and nothing is sent until **Delete session** is tapped. There is no "do not ask again" on the phone, and the computer's own setting for that is not used here.
+- **The computer checks it again.** The gateway refuses a `session.delete` without `confirm: true` or without the session's exact revision, so a deletion confirmed for a session that changed meanwhile is refused and nothing is deleted. It also refuses `skipCleanup`: when the project's cleanup script fails, the session is kept.
+- **Running work is never stopped silently.** If the session, or one attached to it, is working, the sheet says so and the button reads **Stop work and delete** (or **archive**). Without that confirmation the computer refuses.
+- **Attached sessions go with it.** Side chats and other sessions attached to the one you delete are deleted too, and the sheet says how many.
+- **Archiving is not asked for**, because it loses nothing: the session stays on the computer and in the phone's **Archived** list, and the notice after archiving offers **Undo**.
+- **Every one of these commands is recorded** on the computer with the phone's device ID, like every other action from the phone.
 
 ## Attachments
 

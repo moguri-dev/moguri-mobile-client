@@ -9,6 +9,7 @@ import { Inbox } from "./Inbox.tsx";
 import { Icon, IconButton } from "./Icon.tsx";
 import { NewSession } from "./NewSession.tsx";
 import { PairScreen } from "./PairScreen.tsx";
+import { useSessionActions } from "./SessionActions.tsx";
 import { SessionList } from "./SessionList.tsx";
 import { loadSessionDefaults, saveSessionDefaults } from "./session-defaults.ts";
 import { SessionScreen } from "./SessionScreen.tsx";
@@ -62,10 +63,15 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
   // Back on screen and not connected: try at once instead of waiting out the pause between attempts.
   useResume((paused) => { if (paused || client.getState().status !== "connected") client.open(); });
   const session = sessionId ? snapshot?.sessions.find((candidate) => candidate.id === sessionId) ?? null : null;
+  const left = useCallback((sessionIds: string[]) => setSessionId((open) => open !== null && sessionIds.includes(open) ? null : open), []);
+  const actions = useSessionActions({ client, snapshot, onGone: left });
+  // What an action did is said on the list it changed. Opening anything else takes the notice down.
+  const home = screen === "home" && !session, noticed = actions.notice !== null, { dismiss } = actions;
+  useEffect(() => { if (noticed && !home) dismiss(); }, [noticed, home, dismiss]);
   const banner = <ConnectionBanner status={status} error={error} link={link} stale={snapshot !== null} onRetry={() => client.open()} />;
   if (screen === "settings") return <>{banner}<Settings client={client} origin={origin} credential={credential} status={status} error={error} link={link} snapshot={snapshot} onBack={() => setScreen("home")} onForget={onForget} /></>;
-  if (snapshot && session) return <>{banner}<SessionScreen key={session.id} client={client} origin={origin} deviceId={credential.deviceId} snapshot={snapshot} session={session} onOpenSession={setSessionId}
-    onBack={() => setSessionId(session.kind === "side" ? session.parentSessionId ?? null : null)} /></>;
+  if (snapshot && session) return <>{banner}<SessionScreen key={session.id} client={client} origin={origin} deviceId={credential.deviceId} snapshot={snapshot} session={session} onOpenSession={setSessionId} onActions={actions.open}
+    onBack={() => setSessionId(session.kind === "side" ? session.parentSessionId ?? null : null)} />{actions.sheets}</>;
   if (snapshot && screen === "new") return <>{banner}<NewSession client={client} snapshot={snapshot} saved={loadSessionDefaults(origin, credential.deviceId)} onBack={() => setScreen("home")} onCreated={(id) => { setScreen("home"); setSessionId(id); }} /></>;
   const unread = snapshot ? inboxEntries(snapshot).filter((entry) => !entry.attention.acknowledged).length : 0;
   return (
@@ -86,8 +92,10 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
           <Tabs label="Home" selected={tab} onSelect={setTab} tabs={[{ id: "inbox", label: <><Icon name="Inbox" /> Inbox{unread ? ` (${unread})` : ""}</> }, { id: "sessions", label: <><Icon name="Group" /> Sessions</> }]} />
         </div>
         {!snapshot ? <p className="empty">Your Inbox and sessions show here once your computer answers.</p>
-          : tab === "inbox" ? <Inbox client={client} snapshot={snapshot} onOpen={setSessionId} /> : <SessionList snapshot={snapshot} filters={filters} onFilters={setFilters} onOpen={setSessionId} />}
+          : tab === "inbox" ? <Inbox client={client} snapshot={snapshot} onOpen={setSessionId} /> : <SessionList snapshot={snapshot} filters={filters} onFilters={setFilters} onOpen={setSessionId} onActions={actions.open} />}
       </main>
+      {actions.sheets}
+      {actions.notice}
     </>
   );
 }

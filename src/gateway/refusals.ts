@@ -2,6 +2,8 @@
  * The computer's refusals in a phone's words. A code that is not listed keeps the service's own message, which already names the
  * limit or the rule, such as `file_limit`, `attachment_upload` and `phone_scope`.
  */
+/** The computer says what has to be inspected or resumed first, and a phone can do neither. */
+const ON_COMPUTER = (message: string): string => `${message} That needs Moguri on your computer.`;
 const REFUSALS: Record<string, string | ((message: string) => string)> = {
   revision_conflict: "This changed on your computer or another device first. Nothing was applied. Check what is shown now and choose again.",
   turn_active: "The session is working. Stop it or wait for it to finish, then change its options.",
@@ -22,6 +24,14 @@ const REFUSALS: Record<string, string | ((message: string) => string)> = {
   attachment_text: "Text of 50 lines or fewer goes into the message itself.",
   document_pending: "A document is still being read. Wait for it to finish or remove it, then send.",
   body_limit: "That is too large to send from a phone.",
+  session_children_review: "Other sessions were attached to this one meanwhile. Nothing was changed. Check what is shown now and choose again.",
+  session_children_stale: "The sessions attached to this one changed meanwhile. Nothing was changed. Check what is shown now and choose again.",
+  cleanup_failed: (message) => message.replace("remove the session with skipCleanup", "delete the session on your computer, where you can skip the cleanup"),
+  cleanup_unconfirmed: ON_COMPUTER,
+  winddown_inspection: ON_COMPUTER,
+  workspace_unconfirmed: ON_COMPUTER,
+  not_archived: "This session is not archived any more. Nothing was changed.",
+  not_interrupted: "This chat has no interrupted work to continue any more.",
 };
 
 const FALLBACK = "The action failed. Nothing was resent.";

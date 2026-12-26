@@ -1,4 +1,4 @@
-import { isAskMoguriSession, isRepositoryCreationCall, sessionIndicator, sessionTitle, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
+import { describeInterruption, isAskMoguriSession, isRepositoryCreationCall, sessionIndicator, sessionTitle, type Session, type SessionInterruption, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { AgentCommands } from "./AgentCommands.tsx";
@@ -16,6 +16,7 @@ import { CodeChange, WorkItem } from "./panes/GithubPanes.tsx";
 import { SideChat } from "./panes/SideChat.tsx";
 import { Files, Insights, Plan } from "./panes/WorkspacePanes.tsx";
 import { Queue } from "./Queue.tsx";
+import { isArchived } from "./session-lifecycle.ts";
 import { RichText } from "./RichText.tsx";
 import { SessionName } from "./SessionName.tsx";
 import { optionRows, SessionControls } from "./SessionOptions.tsx";
@@ -32,15 +33,17 @@ function sessionViews(session: Session): { id: View; label: ReactNode }[] {
   return views.filter(([, , , shown]) => shown).map(([id, label, icon]) => ({ id, label: <><Icon name={icon} /> {label}</> }));
 }
 
-export function SessionScreen({ client, origin, deviceId, snapshot, session, onBack, onOpenSession }: {
+export function SessionScreen({ client, origin, deviceId, snapshot, session, onBack, onOpenSession, onActions }: {
   client: PhoneClient; origin: string; deviceId: string; snapshot: Snapshot; session: Session; onBack: () => void; onOpenSession: (sessionId: string) => void;
+  /** Opens the archive, restore and delete actions of this session. */
+  onActions: (session: Session) => void;
 }) {
   const indicator = sessionIndicator(session, snapshot);
   const stop = useAction();
   const main = useRef<HTMLElement>(null), bar = useRef<HTMLDivElement>(null);
   const questions = openQuestions(snapshot, session.id);
   const [view, setView] = useState<View>("chat"), views = sessionViews(session);
-  const [fill, setFill] = useState<Fill | null>(null), writable = !session.readOnly && session.status !== "archived";
+  const [fill, setFill] = useState<Fill | null>(null), archived = isArchived(session), writable = !session.readOnly && !archived;
   const { turns, anchors } = useMemo(() => {
     const turns = chatTurns(snapshot, session);
     return { turns, anchors: new Map(turns.map((turn) => [turn.messageId, turn.id])) };
@@ -67,6 +70,7 @@ export function SessionScreen({ client, origin, deviceId, snapshot, session, onB
             <p className="status">{indicator.label}</p>
           </div>
           {view === "chat" && turns.length > 1 && <IconButton icon="Turns" label="Turns" onClick={() => setTurnsOpen(true)} />}
+          <IconButton icon="More" label="Session actions" aria-haspopup="dialog" onClick={() => onActions(session)} />
           {isBusy(session) && (
             <IconButton icon="Stop" label={session.status === "stopping" ? "Stopping…" : "Stop"} className="danger" disabled={stop.busy || session.status === "stopping"}
               onClick={() => void stop.run(() => client.command({ type: "session.stop", sessionId: session.id }))} />
@@ -88,11 +92,12 @@ export function SessionScreen({ client, origin, deviceId, snapshot, session, onB
         <Conversation snapshot={snapshot} session={session} anchors={anchors} reveal={chat.reveal} />
         {session.pendingApproval && <ApprovalCard client={client} session={session} approval={session.pendingApproval} />}
         {questions.length > 0 && <Questions client={client} questions={questions} />}
+        {session.interruption && !archived && <InterruptedNotice client={client} snapshot={snapshot} session={session} interruption={session.interruption} />}
         <Queue client={client} session={session} />
         <div className="chat-dock">
           <ChatJumps chat={chat} />
           {writable ? <Composer client={client} session={session} fill={fill} onSent={chat.toLatest} options={<SessionControls client={client} snapshot={snapshot} session={session} />} />
-            : <div className="composer"><Options label="Session options" rows={optionRows(snapshot, session.controls)} /><p className="hint">This session is read-only.</p></div>}
+            : <div className="composer"><Options label="Session options" rows={optionRows(snapshot, session.controls)} /><p className="hint">{archived ? "This session is archived. Restore it from its actions to continue." : "This session is read-only."}</p></div>}
         </div>
         {turnsOpen && <TurnsSheet turns={turns} current={chat.current} onClose={() => setTurnsOpen(false)} onChoose={(turn) => { setTurnsOpen(false); chat.toTurn(turn); }} />}
       </>}
@@ -112,6 +117,19 @@ function AskMoguriIntro({ onChoose }: { onChoose: ((prompt: string) => void) | n
           <div className="starters">{group.starters.map((starter) => <button key={starter.label} type="button" onClick={() => onChoose(starter.prompt)}>{starter.label}</button>)}</div>
         </div>
       ))}
+    </section>
+  );
+}
+
+/** Work that a quit, a restart or a usage limit stopped. Continue asks the agent to pick it up; dismissing the reminder is done on the computer. */
+function InterruptedNotice({ client, snapshot, session, interruption }: { client: PhoneClient; snapshot: Snapshot; session: Session; interruption: SessionInterruption }) {
+  const { busy, error, run } = useAction();
+  return (
+    <section className="card attention" aria-label="Interrupted work">
+      <h2>Interrupted work</h2>
+      <p>{describeInterruption(interruption, snapshot.settings.values.interactions?.continueAfterLimit !== false)}. Continue asks the agent to check where it left off first.</p>
+      <div className="actions"><button type="button" className="primary" disabled={busy} onClick={() => void run(() => client.command({ type: "session.continue", sessionId: session.id }))}>Continue</button></div>
+      {error && <p className="error" role="alert">{error}</p>}
     </section>
   );
 }

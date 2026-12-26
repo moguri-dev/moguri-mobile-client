@@ -14,6 +14,24 @@ describe("phone command scope", () => {
   ])("refuses $type", (command) => {
     expect(() => assertPhoneCommand(command)).toThrow(PhoneScopeError);
   });
+  it("archives, restores and continues a session with only what the computer's own dialogs send", () => {
+    const children = { action: "archive", expected: [{ sessionId: "c", parentSessionId: "s" }] };
+    expect(() => assertPhoneCommand({ type: "session.archive", sessionId: "s" })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "session.archive", sessionId: "s", expectedRevision: 1, children, confirmRunning: true })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "session.restore", sessionId: "s" })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "session.continue", sessionId: "s" })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "session.archive", sessionId: "s", skipCleanup: true })).toThrow(PhoneScopeError);
+    expect(() => assertPhoneCommand({ type: "session.restore", sessionId: "s", expectedRevision: 1 })).toThrow(PhoneScopeError);
+    for (const type of ["session.resume", "session.interruption.dismiss", "session.bulk", "project.remove"]) expect(() => assertPhoneCommand({ type, sessionId: "s" })).toThrow(PhoneScopeError);
+  });
+  it("deletes a session only with the confirmation, and never skips the project's cleanup script", () => {
+    const remove = { type: "session.delete", sessionId: "s", expectedRevision: 1, confirm: true };
+    expect(() => assertPhoneCommand(remove)).not.toThrow();
+    expect(() => assertPhoneCommand({ ...remove, confirmRunning: true, children: { action: "delete", expected: [] } })).not.toThrow();
+    expect(() => assertPhoneCommand({ ...remove, confirm: false })).toThrow(/only after you confirm/);
+    expect(() => assertPhoneCommand({ type: "session.delete", sessionId: "s", expectedRevision: 1 })).toThrow(/only after you confirm/);
+    expect(() => assertPhoneCommand({ ...remove, skipCleanup: true })).toThrow(PhoneScopeError);
+  });
   it.each([{ projectId: "project-sample" }, { projectId: null }])("starts a session with the computer's defaults for %o", (target) => {
     expect(() => assertPhoneCommand({ type: "session.create", ...target })).not.toThrow();
   });
