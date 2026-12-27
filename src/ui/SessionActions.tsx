@@ -126,7 +126,7 @@ export function useSessionActions({ client, snapshot, onGone }: { client: PhoneC
           {name}
           {stopping && <p className="notice">{stopping}</p>}
           {removing ? <>
-            <p>This permanently deletes the conversation, its saved draft, queued prompts, session content and every candidate or generation proposal that came from it. Independent artifacts, applied code, worktrees and pull requests on GitHub stay.</p>
+            <p>This permanently deletes the conversation, its saved draft, queued prompts, session content, every artifact it saved (notes, plans and kept answers) and every candidate or generation proposal that came from it. Artifacts made without a chat, applied code, worktrees and pull requests on GitHub stay.</p>
             {attached.length > 0 && <p>Its {attachedCount(attached.length)}, such as side chats, {attached.length === 1 ? "is" : "are"} deleted with it.</p>}
             <p><strong>This cannot be undone.</strong> If the project's cleanup script fails, nothing is deleted.</p>
           </> : <p>The conversation is archived{attached.length > 0 ? ` with its ${attachedCount(attached.length)}` : ""}. Saved drafts and held prompts remain, and you can restore it from Archived.</p>}
