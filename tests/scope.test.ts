@@ -22,7 +22,41 @@ describe("phone command scope", () => {
     expect(() => assertPhoneCommand({ type: "session.continue", sessionId: "s" })).not.toThrow();
     expect(() => assertPhoneCommand({ type: "session.archive", sessionId: "s", skipCleanup: true })).toThrow(PhoneScopeError);
     expect(() => assertPhoneCommand({ type: "session.restore", sessionId: "s", expectedRevision: 1 })).toThrow(PhoneScopeError);
-    for (const type of ["session.resume", "session.interruption.dismiss", "session.bulk", "project.remove"]) expect(() => assertPhoneCommand({ type, sessionId: "s" })).toThrow(PhoneScopeError);
+    for (const type of ["session.resume", "session.bulk", "project.remove"]) expect(() => assertPhoneCommand({ type, sessionId: "s" })).toThrow(PhoneScopeError);
+  });
+  it("dismisses an interruption, chooses continue at reset for one chat and stars a model, with no other field", () => {
+    expect(() => assertPhoneCommand({ type: "session.interruption.dismiss", sessionId: "s" })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "session.limit.continue_at_reset", sessionId: "s", automatic: true })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "models.favorite.set", modelId: "m", favorite: true, expectedRevision: 1 })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "session.limit.continue_at_reset", sessionId: "s", automatic: true, all: true })).toThrow(PhoneScopeError);
+    expect(() => assertPhoneCommand({ type: "models.favorite.set", modelId: "m", favorite: true, expectedRevision: 1, source: "x" })).toThrow(PhoneScopeError);
+    for (const type of ["settings.update", "models.model.set", "models.provider.set", "models.source.select", "prompt.schedule", "plan.usage.refresh"]) expect(() => assertPhoneCommand({ type })).toThrow(PhoneScopeError);
+  });
+  it("adds, resolves and sends review notes, and starts a review only with the cost confirmed", () => {
+    const target = { kind: "local", base: "b".repeat(40), head: null }, start = { type: "review.run.start", sessionId: "s", target: "local", expectedDigest: "e".repeat(64), confirmCost: true };
+    expect(() => assertPhoneCommand({ type: "review.note.add", sessionId: "s", target, path: "a.ts", side: "new", line: 1, endLine: 1, body: "Generated note" })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "review.note.resolve", sessionId: "s", noteId: "n", resolved: true })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "review.notes.send", sessionId: "s", noteIds: ["n"], delivery: "queue", expectedRevision: 0 })).not.toThrow();
+    expect(() => assertPhoneCommand({ ...start, paths: ["a.ts"] })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "review.run.stop", runId: "r" })).not.toThrow();
+    expect(() => assertPhoneCommand({ ...start, confirmCost: false })).toThrow(/only after you confirm its cost/);
+    expect(() => assertPhoneCommand({ type: "review.run.start", sessionId: "s", target: "local", expectedDigest: "e".repeat(64) })).toThrow(/only after you confirm its cost/);
+    expect(() => assertPhoneCommand({ ...start, modelId: "m" })).toThrow(PhoneScopeError);
+    for (const type of ["review.note.edit", "review.note.remove", "review.notes.from_pr"]) expect(() => assertPhoneCommand({ type, sessionId: "s", noteId: "n" })).toThrow(PhoneScopeError);
+  });
+  it("answers, notes, prompts and stops an external session, and never installs the hook or takes a session over", () => {
+    expect(() => assertPhoneCommand({ type: "external.approval.respond", requestId: "r", allow: true })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "external.note.queue", id: "e", text: "Generated note" })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "external.note.withdraw", noteId: "n" })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "external.prompt.send", id: "e", text: "Generated prompt" })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "external.stop", id: "e" })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "external.approval.respond", requestId: "r", allow: true, remember: true })).toThrow(PhoneScopeError);
+    for (const type of ["external.hooks.install", "external.hooks.remove", "external.refresh", "external.adopt"]) expect(() => assertPhoneCommand({ type, id: "e" })).toThrow(/on your computer/);
+  });
+  it("reads review notes, the review diff, a review preview and external sessions, but never the hook preview", () => {
+    for (const query of [{ type: "review.notes", sessionId: "s" }, { type: "session.review_diff", sessionId: "s" }, { type: "review.run.preview", sessionId: "s", target: "local" },
+      { type: "external.status" }, { type: "external.activity", id: "e" }, { type: "external.transcript", id: "e" }]) expect(() => assertPhoneQuery(query)).not.toThrow();
+    expect(() => assertPhoneQuery({ type: "external.hooks.preview", action: "install" })).toThrow(PhoneScopeError);
   });
   it("deletes a session only with the confirmation, and never skips the project's cleanup script", () => {
     const remove = { type: "session.delete", sessionId: "s", expectedRevision: 1, confirm: true };

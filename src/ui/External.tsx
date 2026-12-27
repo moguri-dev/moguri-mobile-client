@@ -10,6 +10,11 @@ import { Tabs } from "./Tabs.tsx";
 const LIVE_MS = 5000;
 const time = (value: string) => new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const folder = (session: Pick<ExternalSession, "cwd">) => session.cwd.split(/[\\/]/).filter(Boolean).slice(-2).join("/");
+/** The folder and the session's name. A session without a name is titled by its folder, which is then not said twice. */
+function Heading({ session }: { session: ExternalSession }) {
+  const title = externalSessionTitle(session), named = !folder(session).endsWith(title);
+  return <><span className="project">{folder(session)}</span>{named ? ` ${title}` : session.shortId ? ` ${session.shortId}` : ""}</>;
+}
 
 /** Whether the home screen has anything to show about Claude Code sessions started outside Moguri. */
 export const hasExternal = (snapshot: Pick<Snapshot, "external" | "settings">): boolean => externalSessionsEnabled(snapshot.settings.values) || (snapshot.external?.sessions.length ?? 0) > 0;
@@ -21,7 +26,7 @@ export function ExternalList({ snapshot, onOpen }: { snapshot: Snapshot; onOpen:
   const sessions = listed(snapshot), { external } = snapshot;
   return (
     <section aria-label="External sessions">
-      <p className="hint">Claude Code sessions started outside Moguri. {EXTERNAL_UNMETERED_NOTICE}</p>
+      <p className="hint">Claude Code sessions started outside Moguri. Moguri watches them but does not own them: no budget, cap or Moguri approval rule applies to them.</p>
       {!externalSessionsEnabled(snapshot.settings.values) && <p className="notice" role="status">External sessions are turned off on your computer, so this list no longer changes.</p>}
       {external?.watch && external.watch.status !== "ok" && <p className="notice" role="status">Your computer cannot list Claude Code sessions right now{external.watch.diagnostic ? `: ${external.watch.diagnostic}` : "."}</p>}
       {external && !external.hooks?.installed && <p className="hint">Moguri's hook is not installed in Claude Code, so sessions can be watched but not answered or noted. Install it in Moguri on your computer.</p>}
@@ -33,7 +38,7 @@ export function ExternalList({ snapshot, onOpen }: { snapshot: Snapshot; onOpen:
             <li key={session.id}>
               <button className="row external-row" onClick={() => onOpen(session.id)}>
                 <span className={`dot ${session.state === "waiting" ? "attention" : session.state === "working" ? "running" : "idle"}`} aria-hidden="true" />
-                <span className="title"><span className="project">{folder(session)}</span> {externalSessionTitle(session)}</span>
+                <span className="title"><Heading session={session} /></span>
                 <span className={session.state === "waiting" || waiting ? "status attention" : "status"}>{waiting ? `${waiting} to answer` : externalStatusLine(session)}</span>
               </button>
             </li>
@@ -83,7 +88,7 @@ export function ExternalScreen({ client, snapshot, session, onBack }: { client: 
         <header className="bar">
           <IconButton icon="Back" label="Back to list" className="link" onClick={onBack} />
           <div className="heading">
-            <h1><span className="project">{folder(session)}</span> {externalSessionTitle(session)}</h1>
+            <h1><Heading session={session} /></h1>
             <p className="status">{externalStatusLine(session)}</p>
           </div>
           {actions.stop.available && <IconButton icon="Stop" label="Stop" className="danger" disabled={stop.busy} onClick={() => void stop.run(() => client.command({ type: "external.stop", id: session.id }))} />}
