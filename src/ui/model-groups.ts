@@ -1,4 +1,4 @@
-import { searchModels, starredModelGroups, type ModelInfo, type Snapshot } from "@moguri-dev/sdk";
+import { searchModels, splitOlderModels, starredModelGroups, type ModelInfo, type Snapshot } from "@moguri-dev/sdk";
 
 /** One heading of the model picker with the models under it. A model can sit in several groups; each entry is picked by its own ID. */
 export interface ModelGroup { id: string; name: string; models: ModelInfo[] }
@@ -27,6 +27,13 @@ export function modelGroups(snapshot: Pick<Snapshot, "provider">, models: readon
     groups.set(id, group);
   }
   return [...leading, ...groups.values()];
+}
+
+/** What a provider's list shows at once, and the older versions that wait under More models. An older version in use is shown at once. */
+export function moreModels(group: ModelGroup, selectedId: string | null): { shown: ModelInfo[]; more: ModelInfo[] } {
+  if (group.id === STARRED_GROUP) return { shown: group.models, more: [] };
+  const { latest, older } = splitOlderModels(group.models);
+  return { shown: [...latest, ...older.filter((model) => model.id === selectedId)], more: older.filter((model) => model.id !== selectedId) };
 }
 
 /** The groups with only the models that match the query, best match first inside each group. A group's name counts as its models' provider. Empty groups are dropped. */

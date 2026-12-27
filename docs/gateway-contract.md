@@ -1,6 +1,6 @@
 # Phone gateway contract
 
-The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86, D109, D113, D124, D125, D126, D127 and D128, protocol 144, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
+The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86, D109, D113, D124, D125, D126, D127, D128 and D130, protocol 145, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
 
 ## Topology
 
@@ -100,7 +100,7 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 | `github.execute` | One reviewed Git or GitHub change, with the digest and every confirmation of its preview. The SDK's `PHONE_GITHUB_ACTIONS` lists them; a force push is refused. |
 | `job.cancel` | Only the job of such a change, for example a CI watch |
 
-Everything else is refused, including settings, the settings file, permissions, policy, credentials, provider login, a change of autonomy, automatic approvals or verbosity, every attachment that names a path, folder, session or GitHub address on the computer, `session.resume`, changes to several sessions at once, removing a project, editing or removing a review note, notes from a pull request (`review.notes.from_pr`), adding, renaming, removing, selecting or refreshing a harness account (`harness.account.*`, `plan.usage.refresh`), installing or removing the Claude Code hook, `external.refresh` and taking an external session over (`external.adopt`).
+Everything else is refused, including settings, the settings file, permissions, policy, credentials, provider login, a change of autonomy, automatic approvals or verbosity, every attachment that names a path, folder, session or GitHub address on the computer, `session.resume`, changes to several sessions at once, removing a project, editing or removing a review note, notes from a pull request (`review.notes.from_pr`), adding, renaming, removing, selecting or refreshing a harness account (`harness.account.*`, `plan.usage.refresh`), updating Claude Code (`harness.update`), installing or removing the Claude Code hook, `external.refresh` and taking an external session over (`external.adopt`).
 
 ## Reads
 
@@ -258,6 +258,15 @@ Decision D128. A profile keeps named accounts per agent harness. A phone reads t
 | Code | Shown as |
 | --- | --- |
 | `limit_missing`, `limit_alternative_missing`, `limit_alternative_refused` | The service's own sentence, which carries the reason |
+
+## Claude models and the installed Claude Code (protocol 145)
+
+Decision D130. The snapshot carries the model list the computer's Claude Code reports, with exact names.
+
+- **The picker.** [`src/ui/ModelPicker.tsx`](../src/ui/ModelPicker.tsx) lists each provider's models without `ModelInfo.older` first and the others under **More models** (the SDK's `splitOlderModels`), closed until tapped. An older version in use is listed at once. A search and the **Starred** group show every match without that split. Choosing an older version sends its own `modelId`, like any other model.
+- **The installed version.** `installation` of the `claude-agent` provider gives the version, whether it is outdated and the newest one, shown under that provider's heading, with `modelsDiagnostic` when only the model families are offered.
+- **No update from a phone.** `harness.update` is refused by the gateway and by [`src/gateway/scope.ts`](../src/gateway/scope.ts), and so is a change of `claudeAgent.autoUpdate`. The app says to update on the computer.
+- **A version that is gone.** The session keeps its `modelId`, its options say "not available here", and a prompt is refused with `claude_agent_model`, shown in the service's own words. New sessions never start on an older version because another chat uses one.
 
 ## Attachments (protocol 137)
 
