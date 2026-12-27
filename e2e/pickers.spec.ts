@@ -66,7 +66,10 @@ test("finds a model by searching, under each provider that offers it, and picks 
   await shot(page, "model-picker-search");
   await search.press("Tab");
   await expect(picker.getByRole("button", { name: "Clear search" })).toBeFocused();
+  // Each model is followed by its star.
   await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(picker.getByRole("button", { name: "Star Fixture Local Only" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(picker.getByRole("button", { name: "Fixture Small", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");

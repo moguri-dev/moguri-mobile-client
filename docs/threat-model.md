@@ -20,6 +20,11 @@
 - Read the issues and pull requests of the session project's own repository through your computer's GitHub account, and change them with the same review and confirmations as on the computer: create, edit, label, assign, request reviewers, comment on a line, mark as draft or ready, merge, revert, delete a merged branch, watch CI. A new branch can be created or renamed and pushed to the project's own remote, never by force.
 - Ask the session's agent to address a review, fix conflicts, fix CI or write a read-only tour; start a side chat; start a session from an issue or pull request; link a work item or pull request.
 - With **Phone notifications** on (off by default): be told that a session needs input, finished, failed or stopped.
+- Dismiss the reminder of interrupted work, and choose per chat whether it continues by itself when a usage limit resets. Continuing spends your plan or credit once the limit is over, as it would on the computer.
+- Star and unstar models. This is the only setting a phone writes.
+- Turn **Ultracode** on or off for a chat that runs a Claude Code agent model. It uses more of your plan.
+- Write review notes on a session's change, resolve or reopen them and send them to the session's agent. Start the review agent after seeing its estimated cost, and stop it. A review is one metered request to the review model chosen on the computer and counts against the session's budget.
+- For Claude Code sessions started outside Moguri (only with **External sessions** on, and for answers and notes only with Moguri's hook installed on the computer): read their recent activity and the end of their transcript, allow or deny the one tool call a session asks permission for, queue or withdraw a note, and send a prompt to or stop a background session. An allowed call runs with that session's own permissions on your computer; no Moguri budget, cap or approval rule applies to such a session.
 
 Every action is recorded as yours, with the phone's device ID as provenance.
 
@@ -33,7 +38,10 @@ Every action is recorded as yours, with the phone's device ID as provenance.
 - Save a lasting permission rule ("remember" on an approval is refused).
 - Approve creating a new GitHub repository. The phone can only deny it.
 - Log in to providers or remove a project.
-- Delete a session without the confirmation, skip a project's cleanup script when deleting, archive or delete several sessions in one step, detach attached sessions, resume a failed workspace or dismiss the reminder of interrupted work.
+- Delete a session without the confirmation, skip a project's cleanup script when deleting, archive or delete several sessions in one step, detach attached sessions, or resume a failed workspace.
+- Change any setting other than a model's star, including the continue-after-limit default and the review agent's model.
+- Edit or remove a review note, turn a pull request's review threads or failed checks into notes, or start a review without confirming its cost.
+- Install or remove Moguri's hook in Claude Code, take an external session over into a Moguri chat, save a permission rule for an external session, or send a prompt to or stop an external session that runs in someone's terminal.
 - Open a terminal in any other folder, run a project script, or use a terminal at all while **Phone terminals** is off.
 - Commit, stage, rebase, tag, force push or change a remote; publish releases; change repository settings; read CI logs or any repository other than the session project's own.
 - Edit files or the plan, change Kanban cards, or turn pull request automation on or off.
