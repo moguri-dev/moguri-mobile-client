@@ -91,7 +91,7 @@ describe("a session's actions", () => {
     await userEvent.click(menu.getByRole("button", { name: "Delete" }));
     const sheet = within(screen.getByRole("dialog", { name: "Delete session" }));
     expect(sheet.getByText("Tidy the demo README")).toBeTruthy();
-    expect(sheet.getByText(/permanently deletes the conversation, its saved draft, queued prompts, session content and every candidate or generation proposal/)).toBeTruthy();
+    expect(sheet.getByText(/permanently deletes the conversation, its saved draft, queued prompts, session content, every artifact it saved \(notes, plans and kept answers\) and every candidate or generation proposal/)).toBeTruthy();
     expect(sheet.getByText("This cannot be undone.")).toBeTruthy();
     expect(document.activeElement).toBe(sheet.getByRole("button", { name: "Cancel deletion" }));
     expect(client.command).not.toHaveBeenCalled();
