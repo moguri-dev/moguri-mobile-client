@@ -6,7 +6,7 @@ import { fixtureSnapshot } from "../scripts/fake-gateway/fixtures.ts";
 import { WORKING_DIFF } from "../scripts/fake-gateway/panes.ts";
 import type { PhoneClient } from "../src/gateway/client.ts";
 import { Review } from "../src/ui/panes/Review.tsx";
-import { previewFacts, previewNotes, runLine, sendable, sessionReviewNotes, sessionReviewRuns } from "../src/ui/panes/review.ts";
+import { previewFacts, previewNotes, runLine, sendable, reviewNotes, reviewRuns } from "../src/ui/panes/review.ts";
 
 const TARGET = { kind: "local" as const, base: "b".repeat(40), head: null }, PATH = "src/widgets/demo-widget.ts", DIGEST = "e".repeat(64);
 const note = (id: string, change: Partial<ReviewNote> = {}): ReviewNote => ({ id, sessionId: "session-done", target: TARGET, path: PATH, side: "new", line: 2, endLine: 2,
@@ -52,13 +52,13 @@ describe("review notes and runs of a session", () => {
   it("puts the notes to act on first, in file and line order, and keeps the other sessions' notes out", () => {
     const snapshot = { reviewNotes: [note("resolved", { state: "resolved" }), note("late", { line: 9, endLine: 9 }), note("sent", { state: "sent" }), note("whole", { path: null, line: 0, endLine: 0 }),
       note("early", { line: 1, endLine: 1, state: "outdated" }), note("other", { sessionId: "session-running" })] };
-    expect(sessionReviewNotes(snapshot, "session-done").map((entry) => entry.id)).toEqual(["early", "late", "whole", "sent", "resolved"]);
-    expect(sessionReviewNotes({}, "session-done")).toEqual([]);
+    expect(reviewNotes(snapshot, { sessionId: "session-done" }).map((entry) => entry.id)).toEqual(["early", "late", "whole", "sent", "resolved"]);
+    expect(reviewNotes({}, { sessionId: "session-done" })).toEqual([]);
     expect([note("a"), note("b", { state: "outdated" }), note("c", { state: "sent" }), note("d", { state: "resolved" })].map(sendable)).toEqual([true, true, false, false]);
   });
   it("lists a session's runs newest first, and never words an unfinished run as finished", () => {
     const runs = [run("old", { startedAt: "2026-01-02T09:00:00.000Z", status: "interrupted" }), run("new", { startedAt: "2026-01-02T11:00:00.000Z" }), run("other", { sessionId: "session-running" })];
-    expect(sessionReviewRuns({ reviewRuns: runs }, "session-done").map((entry) => entry.id)).toEqual(["new", "old"]);
+    expect(reviewRuns({ reviewRuns: runs }, { sessionId: "session-done" }).map((entry) => entry.id)).toEqual(["new", "old"]);
     expect(runs.map(runLine)).toEqual(["Interrupted when Moguri stopped", "Running", "Running"]);
     expect(runLine(run("done", { status: "finished", findings: 2, dropped: 1 }))).toBe("Finished: 2 findings, 1 dropped for not matching the change");
     expect(runLine(run("stopped", { status: "stopped" }))).toBe("Stopped");
@@ -135,11 +135,20 @@ describe("the review pane", () => {
     expect(client.command).toHaveBeenLastCalledWith(expect.objectContaining({ side: "old", line: 2, endLine: 2 }));
     expect(client.command.mock.calls.at(-1)?.[0]).not.toHaveProperty("severity");
   });
-  it("asks for the files when the change is over the size bound, and reads only those", async () => {
-    const client = stubClient({ diff: (paths) => paths ? diff() : diff({ overLimit: true, diff: "", files: [{ path: PATH, status: "modified", bytes: 600_000, binary: false, untracked: false, included: false }] }) });
+  it("asks for the files when the change is over the size bound, adds up what is picked, and reads only that", async () => {
+    const file = (path: string, bytes: number) => ({ path, status: "modified", bytes, binary: false, untracked: false, included: false });
+    const client = stubClient({ diff: (paths) => paths ? diff() : diff({ overLimit: true, diff: "", files: [file(PATH, 300_000), file("src/widgets/large.ts", 300_000)] }) });
     show({}, client);
     const change = within(screen.getByRole("region", { name: "Change to review" }));
-    await userEvent.click(await change.findByRole("checkbox", { name: /demo-widget\.ts/ }));
+    const small = await change.findByRole("checkbox", { name: /demo-widget\.ts/ }), large = change.getByRole("checkbox", { name: /large\.ts/ });
+    expect((change.getByRole("button", { name: "Use 0 files" }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(small);
+    await userEvent.click(large);
+    expect(change.getByRole("status").textContent).toBe("585.9 KiB of at most 512.0 KiB picked. Pick fewer files.");
+    expect((change.getByRole("button", { name: "Use 2 files" }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(large);
+    expect(client.query).not.toHaveBeenCalledWith(expect.objectContaining({ paths: expect.anything() }), expect.anything());
+    await userEvent.click(change.getByRole("button", { name: "Use 1 file" }));
     await waitFor(() => expect(client.query).toHaveBeenCalledWith({ type: "session.review_diff", sessionId: "session-done", paths: [PATH] }, expect.anything()));
     expect(await screen.findByRole("region", { name: `Changes in ${PATH}` })).toBeTruthy();
   });

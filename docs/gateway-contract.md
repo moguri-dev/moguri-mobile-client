@@ -1,6 +1,6 @@
 # Phone gateway contract
 
-The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86, D109, D113, D124, D125, D126, D127, D128 and D130, protocol 145, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
+The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86, D109, D113, D124, D125, D126, D127, D128, D130 and D131, protocol 146, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
 
 ## Topology
 
@@ -87,7 +87,7 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 | `session.limit.continue_at_reset` | Whether one limit-stopped chat continues by itself when its limit resets. Only `sessionId` and `automatic`. See [Limits, stars and Ultracode](#limits-stars-and-ultracode-protocol-141). |
 | `session.limit.switch` | Continue a limit-stopped chat on one offered account or model: `sessionId` and `alternative`. See [Accounts](#accounts-protocol-144). |
 | `models.favorite.set` | Star or unstar one model: `modelId`, `favorite` and the settings' `expectedRevision`. No other setting can be written. |
-| `review.note.add`, `review.note.resolve`, `review.notes.send`, `review.run.start`, `review.run.stop` | Review notes and the review agent. See [Review](#review-protocol-142). |
+| `review.note.add`, `review.note.resolve`, `review.notes.send`, `review.run.start`, `review.run.stop` | Review notes and the review agent. All but the add also take a pull request in place of the session. See [Review](#review-protocol-142) and [Review of a pull request without a chat](#review-of-a-pull-request-without-a-chat-protocol-146). |
 | `external.approval.respond`, `external.note.queue`, `external.note.withdraw`, `external.prompt.send`, `external.stop` | Claude Code sessions started outside Moguri. See [External sessions](#external-sessions-protocol-143). |
 | `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. Allowing a request for a new repository (`isRepositoryCreationCall`) is refused too, so the client offers only **Deny** for it. |
 | `question.answer`, `question.answer_batch` | Answer structured questions |
@@ -112,6 +112,7 @@ Everything else is refused, including settings, the settings file, permissions, 
 | `github.project`, `github.source`, `github.browse`, `github.preview`, `github.read` | Pull requests, issues and reviewed changes in the session project's own repository. `scope` needs the session. |
 | `routing.options`, `routing.modes` | What Kupo can use in one session: its context windows, and which routings are ready. Only asked while the options of a session that selected Kupo are open. |
 | `review.notes`, `session.review_diff`, `review.run.preview` | The **Review** pane: the notes put back on their lines, the session's change against its base, and what a review would send and cost |
+| `review.notes`, `review.diff`, `review.run.preview` with `projectId` and `pullRequest` | The same for a pull request without a chat: its state, notes and runs, its diff with every file's size, and the preview |
 | `external.status`, `external.activity`, `external.transcript` | An external session's screen: whether the hook listener answers, what the session did, and the end of its transcript. `external.hooks.preview` is refused. |
 | `attachment.staged` | The attachments one capture produced (`captureId` is the `id` an add command returned), before they are kept in the draft or the queued prompt |
 
@@ -129,7 +130,7 @@ Besides sessions, questions and attention, the client reads these fields. All bu
 | `settings.values.favoriteModels` and `settings.revision` | The stars and the **Starred** group of the model picker (SDK `starredModelGroups`) |
 | `provider.models[].ultracode` and `sessions[].controls.ultracode` | Whether a session's options offer **Ultracode**, and whether it is on |
 | `harnessAccounts`, `planUsageAccounts` (with `source`, `checkedAt`, `readBy`) and `sessions[].agentSession` | **Accounts** under Settings (SDK `accountUsageRows`) and the alternatives of a limit-stopped chat (SDK `limitAlternatives`) |
-| `reviewNotes`, `reviewRuns` | The notes and the review agent's runs in the **Review** pane |
+| `reviewNotes`, `reviewRuns` | The notes and the review agent's runs in the **Review** pane, and those of a pull request without a chat (`sessionId: null` with a `projectId`) |
 | `external` (`sessions`, `approvals`, `actions`, `hooks`, `watch`) and `settings.values.externalSessions.enabled` | The **External** tab, an external session's screen and the permission requests in the Inbox |
 | `policy.allowedEnvs` and `capabilities` | The Envs offered under **Runs on**; one that is not ready is listed with its reason and cannot be chosen |
 | `settings.values.kupo.workflow` | Whether Kupo's routing can be chosen at all (only while it is `auto`) |
@@ -227,8 +228,19 @@ Decision D126. The **Review** pane ([`src/ui/panes/Review.tsx`](../src/ui/panes/
 
 - **Notes.** `reviewNotes` in the snapshot holds every note; opening the pane sends the `review.notes` query, which puts open notes back on their lines. A note is added with `review.note.add` on one line of the diff that `session.review_diff` returned, with that diff's `target`, the `path`, `side`, `line` and `endLine`, the text and an optional severity. `review.note.resolve` resolves or reopens it. `review.notes.send` sends the picked open notes as one prompt at the session's `queueRevision`, queued, or as a steer while the session works. Note text is shown as plain text.
 - **The review agent.** A review is one metered model request. The client first sends `review.run.preview` and shows the model, the bytes that would be sent, the number of requests, the estimated tokens and cost, and what is missing or cut. Only **Start review** sends `review.run.start`, with the preview's `inputDigest` as `expectedDigest` and `confirmCost: true`; the gateway refuses the command without that confirmation. When the change was edited meanwhile the service answers `review_input_changed`, calls no model, and the client shows the new preview before asking again. Without a review model (`missing` holds `model`) the sheet has no start button and says to choose the model on the computer. `review.run.stop` stops a running review.
-- **Large changes.** When `session.review_diff` answers `overLimit`, the client lists the files with their sizes and sends the picked `paths` with the diff, the preview and the start.
+- **Large changes.** When `session.review_diff` answers `overLimit`, the client lists the files with their sizes and sends the picked `paths` with the diff, the preview and the start. Nothing is read again until the choice is finished with **Use N files**.
 - **Not on a phone.** `review.note.edit`, `review.note.remove`, `review.notes.from_pr` and the `review.model` setting.
+
+## Review of a pull request without a chat (protocol 146)
+
+Decision D131. [`src/ui/panes/PullRequestReview.tsx`](../src/ui/panes/PullRequestReview.tsx) shows the parts of the **Review** pane for a pull request of the project's own repository. It opens with **Review with the agent** on a pull request in **Code change**, **Open or link**. The commands and reads carry `projectId` and `pullRequest` in place of `sessionId`.
+
+- **State.** `review.notes` answers `pullRequest`: the state, draft, fork, branches, head commit, a `diagnostic` when GitHub could not be read, and `send`. The notes and runs themselves come from the snapshot. Only an `open` pull request has a start button.
+- **Starting.** `review.run.start` repeats the preview's head as `expectedHeadSha` and its `inputDigest` as `expectedDigest`, with `confirmCost: true`. After `review_head_moved` the client drops the picked files, reads the new commit and asks again. The preview holds no list of files, so the client also reads `review.diff` for their names, sizes and number.
+- **What was left out.** `truncation.omittedFiles` holds the files that were not picked as well as those over the size bound; the client tells them apart by the paths it sent. `truncation.unseenFiles` are files GitHub shows no text change for. `skippedWorkItems` are shown with their reasons.
+- **Notes.** `review.note.resolve` as for a session. `review.notes.send` names one chat of `send.sessionIds` and that chat's `queueRevision`; without one the client shows `send.reason`. Notes of another commit are `outdated`. Notes cannot be written on such a pull request, and `review.note.remove` is refused on a phone.
+- **Older computers.** Below protocol 146 the client offers no review here and says that the computer needs a newer Moguri.
+- **Finding the pull request.** Every `github.*` read needs a session (`scope.sessionId`), so a project without any session has no list of pull requests on the phone.
 
 ## External sessions (protocol 143)
 

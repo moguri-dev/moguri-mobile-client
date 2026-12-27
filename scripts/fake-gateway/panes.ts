@@ -4,7 +4,8 @@ import { FIXTURE_PROFILE } from "./fixtures.ts";
 import { GatewayError } from "./errors.ts";
 
 /** A generated repository behind the session panes: one pull request, two issues and a small folder. Nothing here reaches GitHub or Git. */
-const REPOSITORY = "sample-owner/sample-project", ACCOUNT = "sample-user", ACCOUNT_ID = `${ACCOUNT}:42`, HEAD = "a".repeat(40), DIGEST = "d".repeat(64);
+export const REPOSITORY = "sample-owner/sample-project";
+const ACCOUNT = "sample-user", ACCOUNT_ID = `${ACCOUNT}:42`, HEAD = "a".repeat(40), DIGEST = "d".repeat(64);
 export const FIXTURE_PR_URL = `https://github.com/${REPOSITORY}/pull/12`;
 const at = "2026-01-02T09:10:00.000Z", url = (path: string) => `https://github.com/${REPOSITORY}/${path}`;
 const item = (kind: GithubItem["kind"], id: number, title: string, change: Partial<GithubItem> = {}): GithubItem =>
@@ -89,6 +90,11 @@ export function fakePanes(update: (id: string, change: (session: Session) => Par
       const entry = [...operations.values()].find(({ operation }) => operation.jobId === jobId);
       if (!entry) throw new GatewayError(404, "job_missing", "That job is not running.");
       entry.operation = { ...entry.operation, status: "cancelled" };
+    },
+    pull: (number: number) => pulls.get(number),
+    /** Adds a pull request or changes one, as someone else does on GitHub. */
+    setPull(number: number, change: Partial<GithubItem>) {
+      pulls.set(number, { ...pulls.get(number) ?? item("pull", number, `Generated pull request ${number}`, { number, url: url(`pull/${number}`), headSha: HEAD, base: "main", head: `demo-${number}`, draft: false }), ...change });
     },
     link(sessionId: string, number: number) { update(sessionId, () => ({ prUrl: pulls.get(number)?.url ?? null })); },
     read(query: PlatformQuery): unknown {

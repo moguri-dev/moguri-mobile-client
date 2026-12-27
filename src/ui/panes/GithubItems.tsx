@@ -2,11 +2,14 @@ import { githubItemIdentity, sessionPullRequestUrls, type GithubAction, type Git
 import { useEffect, useState, type FormEvent } from "react";
 import { githubWritable, type GithubProject, type GithubSelection, type SessionGithub } from "../../gateway/github.ts";
 import { useAction, useRead } from "../hooks.ts";
+import { Icon } from "../Icon.tsx";
 import { RichText } from "../RichText.tsx";
 import { itemState } from "./github-text.ts";
 import { NewBranch } from "./NewBranch.tsx";
 import { PaneStatus } from "./PaneStatus.tsx";
 import { PullRequest } from "./PullRequest.tsx";
+import { PullRequestReview } from "./PullRequestReview.tsx";
+import { reviewsPullRequests } from "./review.ts";
 import { ReviewPanel, useReviewedWrite } from "./ReviewedWrite.tsx";
 
 type Kind = "issue" | "pull";
@@ -72,13 +75,18 @@ export function GithubItems({ github, session, snapshot, kind, onOpenSession }: 
 function OpenItem({ github, session, snapshot, context, kind, number, onBack, onOpenSession }: {
   github: SessionGithub; session: Session; snapshot: Snapshot; context: GithubProject; kind: Kind; number: number; onBack: () => void; onOpenSession: (id: string) => void;
 }) {
-  const read = useRead(`${session.id}:${kind}:${number}`, (signal) => github.item(context, kind, number, signal)), action = useAction(), selection = read.value, name = NAMES[kind];
+  const read = useRead(`${session.id}:${kind}:${number}`, (signal) => github.item(context, kind, number, signal)), action = useAction(), selection = read.value, name = NAMES[kind], [reviewing, setReviewing] = useState(false);
+  const reviewable = kind === "pull" && reviewsPullRequests(github.client.getLink().computerProtocol ?? snapshot.protocolVersion);
   const linked = Boolean(selection?.item.url && (kind === "pull" ? sessionPullRequestUrls(session, snapshot).includes(selection.item.url) : session.workItemUrl === selection.item.url));
   const startSession = (value: GithubSelection) => void action.run(async () => {
     const { projectId, workspaceId } = github.scope, { id } = await github.client.command({ type: "session.from-work", projectId, ...(workspaceId ? { workspaceId } : {}), github: { ...value.source, expectedDigest: value.digest } });
     if (!id) throw new Error("Moguri did not return the new session. Check the Sessions list before trying again.");
     onOpenSession(id);
   });
+  if (reviewing) return <>
+    <button type="button" className="link" onClick={() => setReviewing(false)}>‹ Pull request #{number}</button>
+    <PullRequestReview client={github.client} snapshot={snapshot} projectId={github.scope.projectId} number={number} />
+  </>;
   return <>
     <button type="button" className="link" onClick={onBack}>‹ All {name}s</button>
     <PaneStatus read={read} loading={`Reading the ${name}…`} />
@@ -86,7 +94,9 @@ function OpenItem({ github, session, snapshot, context, kind, number, onBack, on
       <div className="actions">
         <button type="button" disabled={action.busy || linked} onClick={() => void action.run(() => link(github, session, selection))}>{linked ? "Linked to this session" : "Link to this session"}</button>
         <button type="button" disabled={action.busy} onClick={() => startSession(selection)}>Start session from {name}</button>
+        {reviewable && <button type="button" onClick={() => setReviewing(true)}><Icon name="Review" /> Review with the agent</button>}
       </div>
+      {kind === "pull" && !reviewable && <p className="hint">Reviewing a pull request without a chat needs a newer Moguri on your computer. Update it there.</p>}
       {action.error && <p className="error" role="alert">{action.error}</p>}
       {kind === "pull" ? <PullRequest github={github} session={session} snapshot={snapshot} selection={selection} reload={read.reload} refreshing={read.loading} /> : <Issue selection={selection} />}
     </>}
