@@ -239,3 +239,46 @@ test("opens an external session from a tapped notification", async ({ page }) =>
   await expect(page.getByRole("region", { name: "Permission request" })).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");
 });
+
+test("lists the computer's accounts with their own usage under Settings, read-only", async ({ page }) => {
+  gateway.observeAccounts();
+  await page.getByRole("button", { name: "Settings" }).click();
+  const accounts = page.getByRole("region", { name: "Accounts", exact: true });
+  const claude = accounts.getByRole("region", { name: "Claude accounts" }).getByRole("listitem");
+  await expect(claude).toHaveCount(4);
+  await expect(claude.first()).toContainText("Personal (max)");
+  await expect(claude.first().getByText("Selected")).toBeVisible();
+  await expect(claude.nth(1)).toContainText("42%");
+  await expect(claude.nth(1)).toContainText("reported during a turn");
+  await expect(claude.nth(3)).toContainText("Not signed in");
+  await expect(accounts.getByRole("region", { name: "Codex accounts" }).getByRole("listitem")).toHaveCount(1);
+  await expect(accounts.getByRole("button")).toHaveCount(0);
+  await accounts.scrollIntoViewIfNeeded();
+  await shot(page, "settings-accounts");
+});
+
+test("continues a limit-stopped chat on another account only after asking", async ({ page }) => {
+  gateway.offerModel(claudeAgentModelInfo("sonnet"));
+  gateway.observeAccounts();
+  gateway.limitStop("session-done");
+  await openSession(page, /Tidy the demo README/);
+  const other = page.getByRole("region", { name: "Continue on something else" });
+  const accounts = other.getByRole("list", { name: "Other Claude Code accounts" });
+  await expect(accounts.getByRole("listitem")).toHaveCount(4);
+  await expect(accounts.getByRole("button")).toHaveCount(1);
+  await expect(accounts.getByText("It is not signed in.")).toBeVisible();
+  await expectTouchTargets(other.locator("button, summary"));
+  await shot(page, "limit-alternatives");
+  await accounts.getByRole("button", { name: /Work \(max\)/ }).click();
+  const ask = page.getByRole("dialog", { name: "Continue on Work (max)?" });
+  await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await shot(page, "limit-switch-ask");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  expect(sent("session.limit.switch")).toHaveLength(0);
+  await accounts.getByRole("button", { name: /Work \(max\)/ }).click();
+  await ask.getByRole("button", { name: "Continue on Work (max)" }).click();
+  await expect(page.getByRole("region", { name: "Usage limit" })).toHaveCount(0);
+  await expect(page.getByLabel("Conversation").getByText("Continuing the interrupted work on Work (max).")).toBeVisible();
+  expect(sent("session.limit.switch")).toEqual([{ type: "session.limit.switch", sessionId: "session-done", alternative: { kind: "account", accountId: "account-work" } }]);
+  expect(gateway.snapshot().harnessAccounts?.harnesses[0]?.activeAccountId).toBe("account-work");
+});

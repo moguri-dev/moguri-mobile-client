@@ -1,6 +1,6 @@
 # Phone gateway contract
 
-The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86, D109, D113, D124, D125, D126 and D127, protocol 143, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
+The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86, D109, D113, D124, D125, D126, D127 and D128, protocol 144, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
 
 ## Topology
 
@@ -85,6 +85,7 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 | `session.continue` | Continue work that a quit, a restart or a usage limit interrupted. Only `sessionId`. |
 | `session.interruption.dismiss` | Take down the reminder of interrupted work. Only `sessionId`. |
 | `session.limit.continue_at_reset` | Whether one limit-stopped chat continues by itself when its limit resets. Only `sessionId` and `automatic`. See [Limits, stars and Ultracode](#limits-stars-and-ultracode-protocol-141). |
+| `session.limit.switch` | Continue a limit-stopped chat on one offered account or model: `sessionId` and `alternative`. See [Accounts](#accounts-protocol-144). |
 | `models.favorite.set` | Star or unstar one model: `modelId`, `favorite` and the settings' `expectedRevision`. No other setting can be written. |
 | `review.note.add`, `review.note.resolve`, `review.notes.send`, `review.run.start`, `review.run.stop` | Review notes and the review agent. See [Review](#review-protocol-142). |
 | `external.approval.respond`, `external.note.queue`, `external.note.withdraw`, `external.prompt.send`, `external.stop` | Claude Code sessions started outside Moguri. See [External sessions](#external-sessions-protocol-143). |
@@ -99,7 +100,7 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 | `github.execute` | One reviewed Git or GitHub change, with the digest and every confirmation of its preview. The SDK's `PHONE_GITHUB_ACTIONS` lists them; a force push is refused. |
 | `job.cancel` | Only the job of such a change, for example a CI watch |
 
-Everything else is refused, including settings, the settings file, permissions, policy, credentials, provider login, a change of autonomy, automatic approvals or verbosity, every attachment that names a path, folder, session or GitHub address on the computer, `session.resume`, changes to several sessions at once, removing a project, editing or removing a review note, notes from a pull request (`review.notes.from_pr`), installing or removing the Claude Code hook, `external.refresh` and taking an external session over (`external.adopt`).
+Everything else is refused, including settings, the settings file, permissions, policy, credentials, provider login, a change of autonomy, automatic approvals or verbosity, every attachment that names a path, folder, session or GitHub address on the computer, `session.resume`, changes to several sessions at once, removing a project, editing or removing a review note, notes from a pull request (`review.notes.from_pr`), adding, renaming, removing, selecting or refreshing a harness account (`harness.account.*`, `plan.usage.refresh`), installing or removing the Claude Code hook, `external.refresh` and taking an external session over (`external.adopt`).
 
 ## Reads
 
@@ -127,6 +128,7 @@ Besides sessions, questions and attention, the client reads these fields. All bu
 | `sessions[].interruption` (with `limit.resetsAt`, `limit.resumeAt`, `limit.automatic`) and `settings.values.interactions.continueAfterLimit` | The **Interrupted work** and **Usage limit** notices of a chat, worded by the SDK's `describeInterruption`, and whether the chat continues at its reset (`limitContinuesAtReset`) |
 | `settings.values.favoriteModels` and `settings.revision` | The stars and the **Starred** group of the model picker (SDK `starredModelGroups`) |
 | `provider.models[].ultracode` and `sessions[].controls.ultracode` | Whether a session's options offer **Ultracode**, and whether it is on |
+| `harnessAccounts`, `planUsageAccounts` (with `source`, `checkedAt`, `readBy`) and `sessions[].agentSession` | **Accounts** under Settings (SDK `accountUsageRows`) and the alternatives of a limit-stopped chat (SDK `limitAlternatives`) |
 | `reviewNotes`, `reviewRuns` | The notes and the review agent's runs in the **Review** pane |
 | `external` (`sessions`, `approvals`, `actions`, `hooks`, `watch`) and `settings.values.externalSessions.enabled` | The **External** tab, an external session's screen and the permission requests in the Inbox |
 | `policy.allowedEnvs` and `capabilities` | The Envs offered under **Runs on**; one that is not ready is listed with its reason and cannot be chosen |
@@ -243,6 +245,19 @@ Decision D127. Claude Code sessions started outside Moguri are in `snapshot.exte
 `external.activity` is read again every 5 seconds while the session works or waits; `external.transcript` is read only when the **Transcript** tab is opened and is never kept. A notification about an external session carries `externalSessionId` and no `sessionId`; tapping it opens `#external=<id>`.
 
 Installing or removing the hook (`external.hooks.*`), `external.refresh` and `external.adopt` are refused by the gateway and have no control in the app.
+
+## Accounts (protocol 144)
+
+Decision D128. A profile keeps named accounts per agent harness. A phone reads them and never changes them.
+
+- **The list.** [`src/ui/Accounts.tsx`](../src/ui/Accounts.tsx) shows, under **Settings**, one row per account from the SDK's `accountUsageRows`: its name and plan, whether it is selected and signed in, every usage window, the `source` of the values and their age from `checkedAt` with `readBy` (reported during a turn, or read on a refresh). An account that was never read says so; a harness with one account shows the SDK's reason. There is no control: `harness.account.add`, `.rename`, `.remove`, `.select`, `.refresh` and `plan.usage.refresh` are refused by the gateway.
+- **At a limit.** For a chat stopped at a usage limit the notice lists what the SDK's `limitAlternatives` returns: the harness's other accounts and the other models, each with `offered` and the `reason` when it is not (the account that reached the limit, not signed in, at its own limit, a model on the same account, a model that does not run in the session's Env). Tapping an offered one opens a sheet that says what changes, and only its button sends `session.limit.switch` with `{ kind: "account", accountId }` or `{ kind: "model", modelId }`. An account switch selects that account for every new turn of the harness in the profile, and the sheet says so.
+- **Never by itself.** The client sends `session.limit.switch` only from that button. Continue at reset and continue all never switch anything.
+- A gateway older than protocol 144 sends no `harnessAccounts`; **Accounts** then says the computer's Moguri is too old, and a limit-stopped chat offers no alternatives.
+
+| Code | Shown as |
+| --- | --- |
+| `limit_missing`, `limit_alternative_missing`, `limit_alternative_refused` | The service's own sentence, which carries the reason |
 
 ## Attachments (protocol 137)
 

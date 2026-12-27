@@ -22,6 +22,8 @@
 - With **Phone notifications** on (off by default): be told that a session needs input, finished, failed or stopped.
 - Dismiss the reminder of interrupted work, and choose per chat whether it continues by itself when a usage limit resets. Continuing spends your plan or credit once the limit is over, as it would on the computer.
 - Star and unstar models. This is the only setting a phone writes.
+- See the accounts your computer keeps per agent harness: their names, the plan each reported, whether each is signed in and each one's usage. No address and no credential is shown, because Moguri keeps none.
+- Continue a chat that a usage limit stopped on another account or model the computer offers for it, after a question on the phone. Switching the account selects it for every new turn of that agent in the profile, and spends that account's plan.
 - Turn **Ultracode** on or off for a chat that runs a Claude Code agent model. It uses more of your plan.
 - Write review notes on a session's change, resolve or reopen them and send them to the session's agent. Start the review agent after seeing its estimated cost, and stop it. A review is one metered request to the review model chosen on the computer and counts against the session's budget.
 - For Claude Code sessions started outside Moguri (only with **External sessions** on, and for answers and notes only with Moguri's hook installed on the computer): read their recent activity and the end of their transcript, allow or deny the one tool call a session asks permission for, queue or withdraw a note, and send a prompt to or stop a background session. An allowed call runs with that session's own permissions on your computer; no Moguri budget, cap or approval rule applies to such a session.
@@ -40,6 +42,7 @@ Every action is recorded as yours, with the phone's device ID as provenance.
 - Log in to providers or remove a project.
 - Delete a session without the confirmation, skip a project's cleanup script when deleting, archive or delete several sessions in one step, detach attached sessions, or resume a failed workspace.
 - Change any setting other than a model's star, including the continue-after-limit default and the review agent's model.
+- Add, rename, remove, select, sign in or refresh a harness account, or switch a chat to an account or model the computer does not offer for it. Nothing switches by itself, also not when a limit resets.
 - Edit or remove a review note, turn a pull request's review threads or failed checks into notes, or start a review without confirming its cost.
 - Install or remove Moguri's hook in Claude Code, take an external session over into a Moguri chat, save a permission rule for an external session, or send a prompt to or stop an external session that runs in someone's terminal.
 - Open a terminal in any other folder, run a project script, or use a terminal at all while **Phone terminals** is off.

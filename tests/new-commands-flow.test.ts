@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { claudeAgentModelInfo, type ExternalSession, type ReviewNote } from "@moguri-dev/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ACCOUNT_SIGNED_OUT, ACCOUNT_SPARE, ACCOUNT_WORK } from "../scripts/fake-gateway/accounts.ts";
 import { EXTERNAL_BACKGROUND, EXTERNAL_REQUEST, EXTERNAL_TERMINAL } from "../scripts/fake-gateway/external.ts";
 import type { FakeGateway } from "../scripts/fake-gateway/server.ts";
 import type { PhoneClient } from "../src/gateway/client.ts";
@@ -141,5 +142,29 @@ describe("external sessions through the gateway", () => {
     await expect(client.command({ type: "external.adopt", id: EXTERNAL_BACKGROUND } as never)).rejects.toMatchObject({ code: "phone_scope" });
     gateway.external.removeHook();
     await expect(client.command({ type: "external.note.queue", id: EXTERNAL_TERMINAL, text: "Generated note" })).rejects.toMatchObject({ code: "external_unavailable", message: expect.stringContaining("Install it first") });
+  });
+});
+
+describe("switching at a limit through the gateway", () => {
+  it("continues on the offered account, which becomes the selected one, and refuses what is not offered", async () => {
+    gateway.offerModel(claudeAgentModelInfo("sonnet"));
+    gateway.observeAccounts();
+    gateway.limitStop("session-done");
+    gateway.limitStop("session-running");
+    await client.refreshNow();
+    const active = () => gateway.snapshot().harnessAccounts?.harnesses[0]?.activeAccountId;
+    await expect(client.command({ type: "session.limit.switch", sessionId: "session-done", alternative: { kind: "account", accountId: ACCOUNT_SPARE } })).rejects.toMatchObject({ code: "limit_alternative_refused", message: expect.stringContaining("reached its own limit") });
+    await expect(client.command({ type: "session.limit.switch", sessionId: "session-done", alternative: { kind: "account", accountId: ACCOUNT_SIGNED_OUT } })).rejects.toMatchObject({ code: "limit_alternative_refused" });
+    await expect(client.command({ type: "session.limit.switch", sessionId: "session-done", alternative: { kind: "account", accountId: "generated-missing" } })).rejects.toMatchObject({ code: "limit_alternative_missing" });
+    await expect(client.command({ type: "session.limit.switch", sessionId: "session-question", alternative: { kind: "account", accountId: ACCOUNT_WORK } })).rejects.toMatchObject({ code: "limit_missing" });
+    await expect(client.command({ type: "harness.account.select", harness: "claude-agent", accountId: ACCOUNT_WORK, expectedRevision: 3 } as never)).rejects.toMatchObject({ code: "phone_scope" });
+    expect(active()).toBe("default");
+    await client.command({ type: "session.limit.switch", sessionId: "session-done", alternative: { kind: "account", accountId: ACCOUNT_WORK } });
+    expect(active()).toBe(ACCOUNT_WORK);
+    expect(gateway.snapshot().sessions.find((entry) => entry.id === "session-done")).toMatchObject({ status: "running" });
+    expect(gateway.snapshot().sessions.find((entry) => entry.id === "session-done")?.interruption).toBeUndefined();
+    await client.command({ type: "session.limit.switch", sessionId: "session-running", alternative: { kind: "model", modelId: "fixture-small" } });
+    expect(gateway.snapshot().sessions.find((entry) => entry.id === "session-running")?.controls.modelId).toBe("fixture-small");
+    expect(active()).toBe(ACCOUNT_WORK);
   });
 });

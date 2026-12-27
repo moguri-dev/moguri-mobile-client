@@ -1,8 +1,10 @@
-import { agentHarnessProduct, describeInterruption, type Session, type SessionInterruption, type Snapshot } from "@moguri-dev/sdk";
-import { useState } from "react";
+import { agentHarnessProduct, describeInterruption, limitAlternatives, type LimitAccountAlternative, type LimitModelAlternative, type Session, type SessionInterruption, type Snapshot } from "@moguri-dev/sdk";
+import { useRef, useState } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { useAction } from "./hooks.ts";
+import { freshness } from "./Accounts.tsx";
 import { IconButton } from "./Icon.tsx";
+import { Sheet } from "./Sheet.tsx";
 import { continueAllAtReset, continueAllText, continuesByDefault, limitChoice, limitStopped, resetTime } from "./limits.ts";
 
 /**
@@ -20,6 +22,7 @@ export function InterruptedNotice({ client, snapshot, session, interruption }: {
       </header>
       <p>{describeInterruption(interruption, continuesByDefault(snapshot))}. Continue asks the agent to check where it left off first.</p>
       {limit && <LimitReset client={client} snapshot={snapshot} session={session} limit={limit} disabled={busy} />}
+      {limit && <Alternatives client={client} snapshot={snapshot} session={session} />}
       <div className="actions"><button type="button" className="primary" disabled={busy} onClick={() => void run(() => client.command({ type: "session.continue", sessionId: session.id }))}>Continue</button></div>
       {error && <p className="error" role="alert">{error}</p>}
     </section>
@@ -56,5 +59,61 @@ export function ContinueAll({ client, snapshot }: { client: PhoneClient; snapsho
         Continue all at reset ({canContinue.length})</button>}
       {done && <p className="hint" role="status">{done}</p>}
     </div>
+  );
+}
+
+type Alternative = LimitAccountAlternative | LimitModelAlternative;
+const named = (alternative: Alternative) => alternative.kind === "account" ? alternative.label : alternative.name;
+
+/**
+ * Other accounts of the same harness and other models a limit-stopped chat can continue on, as the computer lists them, each with the
+ * reason when it is not offered. Nothing here is picked by itself: a tap opens a question, and only its answer sends the switch.
+ */
+function Alternatives({ client, snapshot, session }: { client: PhoneClient; snapshot: Snapshot; session: Session }) {
+  const [asking, setAsking] = useState<Alternative | null>(null);
+  // A computer older than protocol 144 lists no accounts; other models are then still offered by the computer's own rules.
+  const found = snapshot.harnessAccounts ? limitAlternatives(snapshot, session) : null;
+  if (!found) return null;
+  const product = agentHarnessProduct(found.harness), models = found.models.filter((model) => model.offered), refused = found.models.length - models.length;
+  return (
+    <section className="alternatives" aria-label="Continue on something else">
+      <h3>Continue now on another account</h3>
+      <ul className="list" aria-label={`Other ${product} accounts`}>
+        {found.accounts.map((account) => (
+          <li key={account.accountId}>
+            {account.offered ? <button type="button" className="row" onClick={() => setAsking(account)}><span className="title">{account.label}</span><span className="status">{freshness(account.checkedAt, null)}</span></button>
+              : <p className="refused"><strong>{account.label}</strong> <span className="meta">{account.reason}</span></p>}
+          </li>
+        ))}
+      </ul>
+      {found.accountsNote && <p className="hint">{found.accountsNote}</p>}
+      {found.models.length > 0 && <details>
+        <summary>Or on another model ({models.length})</summary>
+        <ul className="list" aria-label="Other models">
+          {models.map((model) => <li key={model.modelId}><button type="button" className="row" onClick={() => setAsking(model)}><span className="title">{model.name}</span></button></li>)}
+        </ul>
+        {refused > 0 && <p className="hint">{refused} other {refused === 1 ? "model is" : "models are"} not offered, for example {found.models.find((model) => !model.offered)?.name}: {found.models.find((model) => !model.offered)?.reason}</p>}
+      </details>}
+      {asking && <Switch client={client} session={session} product={product} alternative={asking} onClose={() => setAsking(null)} />}
+    </section>
+  );
+}
+
+/** The question before a switch. An account is selected for every new turn of that harness in the profile, so the sheet says so. */
+function Switch({ client, session, product, alternative, onClose }: { client: PhoneClient; session: Session; product: string; alternative: Alternative; onClose: () => void }) {
+  const { busy, error, run } = useAction(), cancel = useRef<HTMLButtonElement>(null);
+  const send = () => void run(() => client.command({ type: "session.limit.switch", sessionId: session.id,
+    alternative: alternative.kind === "account" ? { kind: "account", accountId: alternative.accountId } : { kind: "model", modelId: alternative.modelId } })).then((done) => { if (done) onClose(); });
+  return (
+    <Sheet label={`Continue on ${named(alternative)}?`} onClose={() => { if (!busy) onClose(); }} focus={cancel}>
+      <p>{alternative.kind === "account"
+        ? `This continues the chat on your ${product} account ${alternative.label} and selects that account for every new ${product} turn in this profile, as selecting it on your computer does. Its usage counts against that account.`
+        : `This changes this chat's model to ${alternative.name} and continues. No account is selected.`}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button ref={cancel} type="button" disabled={busy} onClick={onClose}>Cancel</button>
+        <button type="button" className="primary" disabled={busy} onClick={send}>Continue on {named(alternative)}</button>
+      </div>
+    </Sheet>
   );
 }

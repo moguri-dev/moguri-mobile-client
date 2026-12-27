@@ -4,12 +4,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { limitResumeRefusal, MAX_FAVORITE_MODELS, PHONE_UPLOAD_BODY_BYTES, PHONE_UPLOAD_COMMAND_TYPES, PROTOCOL_VERSION, runningSessionNames, runningSessions, sessionChildBindings, sessionSubtree, type Command, type Controls, type HarnessLimit, type ModelInfo, type PhoneHostVersions, type PlatformQuery, type PublicMessage, type RoutingTurn, type Session, type SessionChildrenReview, type SessionInterruption, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
+import { limitAlternativeFor, limitAlternatives, limitResumeRefusal, MAX_FAVORITE_MODELS, MoguriError, PHONE_UPLOAD_BODY_BYTES, PHONE_UPLOAD_COMMAND_TYPES, PROTOCOL_VERSION, runningSessionNames, runningSessions, sessionChildBindings, sessionSubtree, type Command, type Controls, type HarnessLimit, type ModelInfo, type PhoneHostVersions, type PlatformQuery, type PublicMessage, type RoutingTurn, type Session, type SessionChildrenReview, type SessionInterruption, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
 import { assertPhoneCommand, assertPhoneQuery, PhoneScopeError } from "../../src/gateway/scope.ts";
 import { fakeAttachments } from "./attachments.ts";
 import { FIXTURE_HOST_VERSIONS, FIXTURE_PROFILE, fixtureSnapshot, REFERENCE_ROOT, session as fixtureSession } from "./fixtures.ts";
 import { configuredControls, routingRead, startingControls } from "./options.ts";
 import { GatewayError } from "./errors.ts";
+import { fixtureAccounts, selectAccount } from "./accounts.ts";
 import { fakeExternal } from "./external.ts";
 import { fakePanes } from "./panes.ts";
 import { fakeReviews } from "./reviews.ts";
@@ -247,6 +248,20 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         const refusal = command.automatic ? limitResumeRefusal(limit) : null;
         if (refusal) throw new GatewayError(409, "limit_not_resumable", refusal);
         emit("session.interruption_recorded", updateSession(command.sessionId, () => ({ interruption: { ...interruption, limit: { ...limit, automatic: command.automatic } } })), { actor }); return {};
+      }
+      case "session.limit.switch": {
+        const session = sessionById(command.sessionId), { alternative } = command;
+        const picked = (() => {
+          try { return limitAlternativeFor(limitAlternatives(snapshot, session), alternative); }
+          catch (error) { if (error instanceof MoguriError) throw new GatewayError(error.status, error.code, error.message); throw error; }
+        })();
+        if (session.turnId) throw new GatewayError(409, "session_busy", "This chat is already running again.");
+        if (alternative.kind === "account" && snapshot.harnessAccounts) snapshot = { ...snapshot, harnessAccounts: selectAccount(snapshot.harnessAccounts, session.interruption!.limit!.harness, alternative.accountId) };
+        const { interruption, ...rest } = session, label = picked.kind === "account" ? picked.label : picked.name;
+        snapshot = { ...snapshot, sessions: snapshot.sessions.map((entry) => entry.id === session.id ? { ...rest, revision: session.revision + 1, status: "running", turnId: interruption?.turnId ?? randomUUID(),
+          controls: alternative.kind === "model" ? { ...session.controls, modelId: alternative.modelId, modelOptions: {} } : session.controls,
+          messages: [...session.messages, note(`Continuing the interrupted work on ${label}.`)] } as Session : entry) };
+        emit("session.interruption_recorded", session, { interruption: null, actor }); return {};
       }
       case "models.favorite.set": {
         const { settings } = snapshot, starred = settings.values.favoriteModels ?? [];
@@ -579,6 +594,8 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
       emit("settings.updated", null, {});
     },
     /** Offers one more model, like a provider or an agent harness that was turned on, and tells the phone. */
+    /** Lists the generated harness accounts with their usage (protocol 144). */
+    observeAccounts: () => { snapshot = { ...snapshot, ...fixtureAccounts() }; emit("harness.accounts_changed", null, {}); },
     offerModel: (model: ModelInfo) => { snapshot = { ...snapshot, provider: { ...snapshot.provider, models: [...snapshot.provider.models, model] } }; emit("provider.updated", null, {}); },
     /** Changes the settings on the computer without telling the phone, so the phone's next settings change is at an old revision. */
     touchSettings: () => { snapshot = { ...snapshot, settings: { ...snapshot.settings, revision: snapshot.settings.revision + 1 } }; },
