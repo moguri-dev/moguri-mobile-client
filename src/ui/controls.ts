@@ -1,4 +1,4 @@
-import { envLabel, fallbackUnavailableDefaultModel, isAgentHarnessModel, modelContextWindows, modelsForEnv, PHONE_CONTROL_KEYS, resolveControls, selectModelControls, type ControlDefaults, type Controls, type Env, type KupoMode, type KupoModeAvailability, type KupoOptionsReport, type ModelInfo, type Snapshot, type ThinkingEffort } from "@moguri-dev/sdk";
+import { claudeAgentPinnedModel, envLabel, fallbackUnavailableDefaultModel, isAgentHarnessModel, modelContextWindows, modelsForEnv, PHONE_CONTROL_KEYS, resolveControls, selectModelControls, type ControlDefaults, type Controls, type Env, type KupoMode, type KupoModeAvailability, type KupoOptionsReport, type ModelInfo, type Snapshot, type ThinkingEffort } from "@moguri-dev/sdk";
 
 /**
  * The session options a phone may choose: model, effort, context window, Ultracode, Kupo mode, Env and budget. Autonomy, automatic approvals and
@@ -80,9 +80,10 @@ export function startupControls(snapshot: Snapshot, projectId: string | null): C
     { source: "project", values: configuration?.values.defaults ?? {} },
   ], { settingsRevision: settings.revision, projectRevision: configuration?.revision ?? null }, snapshot.lastModelSelection);
   // A saved default the computer no longer offers falls back to the model of the latest chat. Before the catalogue arrives, nothing is known to be gone.
-  const offered = new Set(snapshot.provider.models.map((model) => model.id));
+  const offered = new Set(snapshot.provider.models.map((model) => model.id)), older = new Set(snapshot.provider.models.filter((model) => model.older).map((model) => model.id));
   return (snapshot.provider.catalogue ? fallbackUnavailableDefaultModel(resolved, (modelId) => isAgentHarnessModel({ id: modelId }) || offered.has(modelId),
-    snapshot.sessions.filter((session) => session.kind === "agent")) : resolved).controls;
+    // An older version picked for one chat never becomes the model of new ones.
+    snapshot.sessions.filter((session) => session.kind === "agent" && !claudeAgentPinnedModel(session.controls.modelId) && !older.has(session.controls.modelId ?? ""))) : resolved).controls;
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);

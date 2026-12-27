@@ -43,6 +43,7 @@ Every action is recorded as yours, with the phone's device ID as provenance.
 - Delete a session without the confirmation, skip a project's cleanup script when deleting, archive or delete several sessions in one step, detach attached sessions, or resume a failed workspace.
 - Change any setting other than a model's star, including the continue-after-limit default and the review agent's model.
 - Add, rename, remove, select, sign in or refresh a harness account, or switch a chat to an account or model the computer does not offer for it. Nothing switches by itself, also not when a limit resets.
+- Update Claude Code on your computer or turn its automatic updates on. The phone only shows the installed version and whether it is outdated.
 - Edit or remove a review note, turn a pull request's review threads or failed checks into notes, or start a review without confirming its cost.
 - Install or remove Moguri's hook in Claude Code, take an external session over into a Moguri chat, save a permission rule for an external session, or send a prompt to or stop an external session that runs in someone's terminal.
 - Open a terminal in any other folder, run a project script, or use a terminal at all while **Phone terminals** is off.
