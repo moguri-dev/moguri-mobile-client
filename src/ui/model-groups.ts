@@ -1,4 +1,4 @@
-import { searchModels, type ModelInfo, type Snapshot } from "@moguri-dev/sdk";
+import { searchModels, starredModelGroups, type ModelInfo, type Snapshot } from "@moguri-dev/sdk";
 
 /** One heading of the model picker with the models under it. A model can sit in several groups; each entry is picked by its own ID. */
 export interface ModelGroup { id: string; name: string; models: ModelInfo[] }
@@ -30,6 +30,13 @@ export function modelGroups(snapshot: Pick<Snapshot, "provider">, models: readon
 }
 
 /** The groups with only the models that match the query, best match first inside each group. A group's name counts as its models' provider. Empty groups are dropped. */
+export const STARRED_GROUP = "starred";
+/** The starred models in the order given, as the group that goes in front of the providers. Null when none of these models is starred. */
+export function starredGroup(models: readonly ModelInfo[], favorites: readonly string[]): ModelGroup | null {
+  const { starred } = starredModelGroups(models, favorites);
+  return starred.length ? { id: STARRED_GROUP, name: "Starred", models: starred } : null;
+}
+
 export function searchModelGroups(groups: readonly ModelGroup[], query: string): ModelGroup[] {
   return groups.map((group) => ({ ...group, models: searchModels(group.models, query, () => group.name) })).filter((group) => group.models.length > 0);
 }

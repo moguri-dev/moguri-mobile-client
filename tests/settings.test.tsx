@@ -25,9 +25,9 @@ beforeAll(() => {
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); delete window.MoguriAndroid; });
 
 describe("Settings", () => {
-  it("shows the computer, notifications, new sessions and About, in that order", async () => {
+  it("shows the computer, notifications, new sessions, accounts and About, in that order", async () => {
     const { section, onBack } = show();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Computer", "Notifications", "New sessions", "About"]);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Computer", "Notifications", "New sessions", "Accounts", "About"]);
     expect(section("Computer").getByText(location.hostname)).toBeTruthy();
     expect(section("Computer").queryByRole("button", { name: "Switch computer" })).toBeNull();
     expect(await section("Notifications").findByText("This browser cannot show notifications. On iPhone, add Moguri to your Home Screen first.")).toBeTruthy();

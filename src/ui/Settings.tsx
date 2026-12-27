@@ -5,6 +5,7 @@ import { computerName, openComputers } from "../gateway/computer.ts";
 import type { DeviceCredential } from "../gateway/credential.ts";
 import { unpairDevice } from "../gateway/pairing.ts";
 import { About } from "./About.tsx";
+import { Accounts } from "./Accounts.tsx";
 import { startupControls } from "./controls.ts";
 import { IconButton } from "./Icon.tsx";
 import { isKupo } from "./model.ts";
@@ -46,6 +47,7 @@ export function Settings({ client, origin, credential, status, error, link, snap
         {snapshot ? <NewSessionDefaults snapshot={snapshot} origin={origin} deviceId={credential.deviceId} />
           : <p className="hint">This needs your computer. It shows here once your computer answers.</p>}
       </section>
+      <Accounts snapshot={snapshot} />
       <About status={status} error={error} link={link} snapshot={snapshot} />
     </main>
   );

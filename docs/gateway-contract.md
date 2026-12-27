@@ -1,6 +1,6 @@
 # Phone gateway contract
 
-The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86, D109, D113 and D124, protocol 140, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
+The mobile client talks only to Moguri's **phone gateway**, never to the main service port or its full-authority token. The gateway is implemented in `moguri-dev/moguri-sdk` (decisions D86, D109, D113, D124, D125, D126, D127 and D128, protocol 144, `docs/architecture/phone-gateway.md` there). This document is the client-side view of that contract; `scripts/fake-gateway/` implements it with generated fixtures.
 
 ## Topology
 
@@ -83,6 +83,12 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 | `session.archive`, `session.restore` | Archive a session and bring it back. Only `sessionId`, and for an archive `expectedRevision`, `children` and `confirmRunning`. See [Archive, restore, delete and continue](#archive-restore-delete-and-continue-protocol-140). |
 | `session.delete` | Delete a session for good. Needs `confirm: true` and the session's exact `expectedRevision`; `children` and `confirmRunning` as for an archive. `skipCleanup` is refused: a phone never skips the project's cleanup script. |
 | `session.continue` | Continue work that a quit, a restart or a usage limit interrupted. Only `sessionId`. |
+| `session.interruption.dismiss` | Take down the reminder of interrupted work. Only `sessionId`. |
+| `session.limit.continue_at_reset` | Whether one limit-stopped chat continues by itself when its limit resets. Only `sessionId` and `automatic`. See [Limits, stars and Ultracode](#limits-stars-and-ultracode-protocol-141). |
+| `session.limit.switch` | Continue a limit-stopped chat on one offered account or model: `sessionId` and `alternative`. See [Accounts](#accounts-protocol-144). |
+| `models.favorite.set` | Star or unstar one model: `modelId`, `favorite` and the settings' `expectedRevision`. No other setting can be written. |
+| `review.note.add`, `review.note.resolve`, `review.notes.send`, `review.run.start`, `review.run.stop` | Review notes and the review agent. See [Review](#review-protocol-142). |
+| `external.approval.respond`, `external.note.queue`, `external.note.withdraw`, `external.prompt.send`, `external.stop` | Claude Code sessions started outside Moguri. See [External sessions](#external-sessions-protocol-143). |
 | `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. Allowing a request for a new repository (`isRepositoryCreationCall`) is refused too, so the client offers only **Deny** for it. |
 | `question.answer`, `question.answer_batch` | Answer structured questions |
 | `attention.acknowledge` | Mark Inbox items read (not an answer or approval). Snoozing and marking unread (protocol 139) are refused; the client hides items snoozed on the computer. |
@@ -94,7 +100,7 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 | `github.execute` | One reviewed Git or GitHub change, with the digest and every confirmation of its preview. The SDK's `PHONE_GITHUB_ACTIONS` lists them; a force push is refused. |
 | `job.cancel` | Only the job of such a change, for example a CI watch |
 
-Everything else is refused, including settings, the settings file, permissions, policy, credentials, provider login, a change of autonomy, automatic approvals or verbosity, every attachment that names a path, folder, session or GitHub address on the computer, `session.resume`, dismissing the reminder of interrupted work (`session.interruption.dismiss`), changes to several sessions at once and removing a project.
+Everything else is refused, including settings, the settings file, permissions, policy, credentials, provider login, a change of autonomy, automatic approvals or verbosity, every attachment that names a path, folder, session or GitHub address on the computer, `session.resume`, changes to several sessions at once, removing a project, editing or removing a review note, notes from a pull request (`review.notes.from_pr`), adding, renaming, removing, selecting or refreshing a harness account (`harness.account.*`, `plan.usage.refresh`), installing or removing the Claude Code hook, `external.refresh` and taking an external session over (`external.adopt`).
 
 ## Reads
 
@@ -105,6 +111,8 @@ Everything else is refused, including settings, the settings file, permissions, 
 | `session.pr_status` | Follow-up actions of a linked pull request |
 | `github.project`, `github.source`, `github.browse`, `github.preview`, `github.read` | Pull requests, issues and reviewed changes in the session project's own repository. `scope` needs the session. |
 | `routing.options`, `routing.modes` | What Kupo can use in one session: its context windows, and which routings are ready. Only asked while the options of a session that selected Kupo are open. |
+| `review.notes`, `session.review_diff`, `review.run.preview` | The **Review** pane: the notes put back on their lines, the session's change against its base, and what a review would send and cost |
+| `external.status`, `external.activity`, `external.transcript` | An external session's screen: whether the hook listener answers, what the session did, and the end of its transcript. `external.hooks.preview` is refused. |
 | `attachment.staged` | The attachments one capture produced (`captureId` is the `id` an add command returned), before they are kept in the draft or the queued prompt |
 
 ## What the client reads from the snapshot
@@ -117,7 +125,12 @@ Besides sessions, questions and attention, the client reads these fields. All bu
 | `sessions[].controls`, `sessions[].revision` and `provider.models` (`thinkingLevels`, `contextWindow`, `supportedContextWindows`, `environments`, `synthetic`) | The options shown in a session's composer and under Insights, and the choices its pickers offer |
 | `provider.catalogue.providers` (`id`, `name`, `scope`) and each model's `providerId` and `source` | The provider headings of the model picker, found as the computer's model menu finds them. Filtering uses the SDK's `searchModels`. |
 | `sessions[].status`, `sessions[].archivedAt`, `sessions[].parentSessionId`, `sessions[].turnId` and `jobs` | The **Archived** list, the sessions attached to one that is archived or deleted (SDK `sessionSubtree`, `sessionChildBindings`), and the warning before running work is stopped (SDK `runningSessions`) |
-| `sessions[].interruption` and `settings.values.interactions.continueAfterLimit` | The **Interrupted work** notice of a chat, worded by the SDK's `describeInterruption` |
+| `sessions[].interruption` (with `limit.resetsAt`, `limit.resumeAt`, `limit.automatic`) and `settings.values.interactions.continueAfterLimit` | The **Interrupted work** and **Usage limit** notices of a chat, worded by the SDK's `describeInterruption`, and whether the chat continues at its reset (`limitContinuesAtReset`) |
+| `settings.values.favoriteModels` and `settings.revision` | The stars and the **Starred** group of the model picker (SDK `starredModelGroups`) |
+| `provider.models[].ultracode` and `sessions[].controls.ultracode` | Whether a session's options offer **Ultracode**, and whether it is on |
+| `harnessAccounts`, `planUsageAccounts` (with `source`, `checkedAt`, `readBy`) and `sessions[].agentSession` | **Accounts** under Settings (SDK `accountUsageRows`) and the alternatives of a limit-stopped chat (SDK `limitAlternatives`) |
+| `reviewNotes`, `reviewRuns` | The notes and the review agent's runs in the **Review** pane |
+| `external` (`sessions`, `approvals`, `actions`, `hooks`, `watch`) and `settings.values.externalSessions.enabled` | The **External** tab, an external session's screen and the permission requests in the Inbox |
 | `policy.allowedEnvs` and `capabilities` | The Envs offered under **Runs on**; one that is not ready is listed with its reason and cannot be chosen |
 | `settings.values.kupo.workflow` | Whether Kupo's routing can be chosen at all (only while it is `auto`) |
 | `settings.values.kupo.decisionModelId` | The model that decides how Kupo routes, shown read-only in the session options and under Insights; absent or `null` reads **Automatic**. A phone cannot change it, and the gateway refuses the `routing.decision-models` query and `/kupo decision MODEL_ID`. |
@@ -170,7 +183,7 @@ Since protocol 140 (decision D124 in `moguri-dev/moguri-sdk`) a phone may send w
 
 - **Attached sessions.** Side chats and other sessions attached to the one being archived or deleted go with it: the client sends `children: { action, expected }` with the same action and the exact tree from the snapshot (`sessionChildBindings`), and the sheet says how many there are. The client never detaches them and never follows the computer's saved preference for that; choose that on the computer.
 - **Running work.** When a session of that tree has a turn (also one that waits for an answer or an approval) or a running job, the client shows the computer's warning and sends `confirmRunning: true` only after the user tapped **Stop work and archive** or **Stop work and delete**. Without it the service answers `session_running` and changes nothing; the client then reads the snapshot again and asks with that warning.
-- **Never sent.** `skipCleanup`, `session.resume`, `session.interruption.dismiss` and any change to several sessions at once.
+- **Never sent.** `skipCleanup`, `session.resume` and any change to several sessions at once.
 
 | Code | Shown as |
 | --- | --- |
@@ -193,6 +206,58 @@ After an archive or a deletion made inside a session the client returns to the l
 | `moguri_reference_missing` | The computer's Moguri has no bundled docs and code. |
 
 The desktop's card for a drafted bug report (`moguriReportDraft`) is not built on the phone.
+
+## Limits, stars and Ultracode (protocol 141)
+
+Decision D125 in `moguri-dev/moguri-sdk` lets a phone make three of the choices the computer's own chat makes.
+
+- **Continue at reset.** A chat a usage limit stopped carries `interruption.limit`. The client shows `resetsAt` (and `resumeAt` when it differs) and sends `session.limit.continue_at_reset` with `automatic` for that one chat. Without a choice of its own the chat follows `interactions.continueAfterLimit`. The SDK's `limitResumeRefusal` says why a limit cannot continue by itself (no reset time, or it needs more credit); the switch is then disabled with that sentence. **Continue all at reset** is not a command of its own: [`src/ui/limits.ts`](../src/ui/limits.ts) sends the same command once per chat that can continue and is not set to, and reports each chat that was skipped with the reason.
+- **Dismiss.** The cross on the notice sends `session.interruption.dismiss`. The chat keeps what it did; only the reminder goes.
+- **Stars.** `models.favorite.set` writes one entry of `settings.values.favoriteModels` at `settings.revision`. When another setting changed first (`revision_conflict`) the client reads the snapshot and sends the star once more, since a star does not depend on what changed. A star belongs to one model ID, so the same model from two providers is starred separately.
+- **Ultracode.** `controls.ultracode` is sent with `session.configure` and in `session.create` overrides, only for a model whose `ModelInfo.ultracode` is set (the Claude Code agent models). Picking another model drops it.
+
+| Code | Shown as |
+| --- | --- |
+| `limit_missing`, `limit_not_resumable` | The service's own sentence |
+| `model_favorite`, `model_favorite_limit` | The service's own sentence (a model the computer no longer offers; 256 stars at most) |
+
+## Review (protocol 142)
+
+Decision D126. The **Review** pane ([`src/ui/panes/Review.tsx`](../src/ui/panes/Review.tsx)) is shown for a session with a repository.
+
+- **Notes.** `reviewNotes` in the snapshot holds every note; opening the pane sends the `review.notes` query, which puts open notes back on their lines. A note is added with `review.note.add` on one line of the diff that `session.review_diff` returned, with that diff's `target`, the `path`, `side`, `line` and `endLine`, the text and an optional severity. `review.note.resolve` resolves or reopens it. `review.notes.send` sends the picked open notes as one prompt at the session's `queueRevision`, queued, or as a steer while the session works. Note text is shown as plain text.
+- **The review agent.** A review is one metered model request. The client first sends `review.run.preview` and shows the model, the bytes that would be sent, the number of requests, the estimated tokens and cost, and what is missing or cut. Only **Start review** sends `review.run.start`, with the preview's `inputDigest` as `expectedDigest` and `confirmCost: true`; the gateway refuses the command without that confirmation. When the change was edited meanwhile the service answers `review_input_changed`, calls no model, and the client shows the new preview before asking again. Without a review model (`missing` holds `model`) the sheet has no start button and says to choose the model on the computer. `review.run.stop` stops a running review.
+- **Large changes.** When `session.review_diff` answers `overLimit`, the client lists the files with their sizes and sends the picked `paths` with the diff, the preview and the start.
+- **Not on a phone.** `review.note.edit`, `review.note.remove`, `review.notes.from_pr` and the `review.model` setting.
+
+## External sessions (protocol 143)
+
+Decision D127. Claude Code sessions started outside Moguri are in `snapshot.external`; the **External** tab shows while `externalSessions.enabled` is on or a session is known. [`src/ui/External.tsx`](../src/ui/External.tsx) asks the SDK's `externalSessionActions` (with `phone: true`) what can be done with a session, and shows its reason for what cannot.
+
+| Action | Command | Notes |
+| --- | --- | --- |
+| Allow or deny a tool call | `external.approval.respond` with `requestId`, `allow` | Answers that one call. Claude Code waits for a bounded time and then asks in its own terminal; the service then answers `external_approval_expired`. Waiting requests are also listed in the Inbox and counted on its tab. |
+| Queue a note | `external.note.queue` with `id`, `text` | Needs Moguri's hook in Claude Code. Read at the session's next stop or prompt. At most 8 KiB, checked before sending. |
+| Withdraw a note | `external.note.withdraw` with `noteId` | Only while it waits. |
+| Send a prompt | `external.prompt.send` with `id`, `text` | Background sessions only. Sent once, never repeated. |
+| Stop | `external.stop` with `id` | Background sessions only. |
+
+`external.activity` is read again every 5 seconds while the session works or waits; `external.transcript` is read only when the **Transcript** tab is opened and is never kept. A notification about an external session carries `externalSessionId` and no `sessionId`; tapping it opens `#external=<id>`.
+
+Installing or removing the hook (`external.hooks.*`), `external.refresh` and `external.adopt` are refused by the gateway and have no control in the app.
+
+## Accounts (protocol 144)
+
+Decision D128. A profile keeps named accounts per agent harness. A phone reads them and never changes them.
+
+- **The list.** [`src/ui/Accounts.tsx`](../src/ui/Accounts.tsx) shows, under **Settings**, one row per account from the SDK's `accountUsageRows`: its name and plan, whether it is selected and signed in, every usage window, the `source` of the values and their age from `checkedAt` with `readBy` (reported during a turn, or read on a refresh). An account that was never read says so; a harness with one account shows the SDK's reason. There is no control: `harness.account.add`, `.rename`, `.remove`, `.select`, `.refresh` and `plan.usage.refresh` are refused by the gateway.
+- **At a limit.** For a chat stopped at a usage limit the notice lists what the SDK's `limitAlternatives` returns: the harness's other accounts and the other models, each with `offered` and the `reason` when it is not (the account that reached the limit, not signed in, at its own limit, a model on the same account, a model that does not run in the session's Env). Tapping an offered one opens a sheet that says what changes, and only its button sends `session.limit.switch` with `{ kind: "account", accountId }` or `{ kind: "model", modelId }`. An account switch selects that account for every new turn of the harness in the profile, and the sheet says so.
+- **Never by itself.** The client sends `session.limit.switch` only from that button. Continue at reset and continue all never switch anything.
+- A gateway older than protocol 144 sends no `harnessAccounts`; **Accounts** then says the computer's Moguri is too old, and a limit-stopped chat offers no alternatives.
+
+| Code | Shown as |
+| --- | --- |
+| `limit_missing`, `limit_alternative_missing`, `limit_alternative_refused` | The service's own sentence, which carries the reason |
 
 ## Attachments (protocol 137)
 

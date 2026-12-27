@@ -21,7 +21,7 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-// Web Push from the phone gateway, encrypted for this browser. The payload is { id, kind, sessionId, at }. It also has the session's name and
+// Web Push from the phone gateway, encrypted for this browser. The payload is { id, kind, sessionId, at } and, for a session started outside Moguri, externalSessionId. It also has the session's name and
 // the start of the response when the computer's preview setting is on; without them the text is one of these fixed sentences.
 const NOTICES = { "needs-input": "A session needs your input.", finished: "A session finished.", failed: "A session failed.", stopped: "A session stopped." };
 const COMPUTER = /^[\d.]+$|^\[/.test(self.location.hostname) ? self.location.hostname : self.location.hostname.split(".")[0];
@@ -34,14 +34,15 @@ self.addEventListener("push", (event) => {
   if (!fixed) return;
   event.waitUntil(self.registration.showNotification(`${text(notice.title) ?? "Moguri"} (${COMPUTER})`, {
     body: text(notice.body) ?? fixed, tag: String(notice.id), icon: "/icon-192.png", badge: "/icon-192.png",
-    data: { sessionId: typeof notice.sessionId === "string" ? notice.sessionId : null },
+    data: { sessionId: typeof notice.sessionId === "string" ? notice.sessionId : null, externalSessionId: typeof notice.externalSessionId === "string" ? notice.externalSessionId : null },
   }));
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const sessionId = event.notification.data && event.notification.data.sessionId;
-  const target = sessionId ? `/#session=${encodeURIComponent(sessionId)}` : "/";
+  const { sessionId, externalSessionId } = event.notification.data ?? {};
+  // A Claude Code session started outside Moguri has no Moguri session; it opens by its own ID.
+  const target = sessionId ? `/#session=${encodeURIComponent(sessionId)}` : externalSessionId ? `/#external=${encodeURIComponent(externalSessionId)}` : "/";
   event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
     const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
     return open ? open.navigate(target).then((client) => (client ?? open).focus()) : self.clients.openWindow(target);

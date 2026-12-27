@@ -108,12 +108,11 @@ describe("archive, restore, delete and continue through the gateway", () => {
     expect([session("session-done"), session(side!), session(second!)]).toEqual([undefined, undefined, undefined]);
   });
 
-  it("continues interrupted work once, and cannot dismiss the reminder", async () => {
+  it("continues interrupted work once", async () => {
     await expect(client.command({ type: "session.continue", sessionId: "session-done" })).rejects.toMatchObject({ code: "not_interrupted" });
     gateway.interrupt("session-running");
     await client.refreshNow();
     expect(client.getState().snapshot?.sessions.find((entry) => entry.id === "session-running")?.interruption).toMatchObject({ cause: "shutdown", turnId: "turn-r" });
-    await expect(client.command({ type: "session.interruption.dismiss", sessionId: "session-running" })).rejects.toMatchObject({ code: "phone_scope" });
     await client.command({ type: "session.continue", sessionId: "session-running" });
     expect(session("session-running")).toMatchObject({ status: "running", turnId: "turn-r" });
     expect(session("session-running")?.interruption).toBeUndefined();

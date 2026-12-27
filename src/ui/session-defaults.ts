@@ -5,7 +5,7 @@ import { choicesFor, envChoices, withBudget, withEnv, withModel } from "./contro
  * The options this phone starts its new sessions with, when the user chose their own in Settings. Only what a phone may choose is kept,
  * and only on the phone: the computer's settings never change. Autonomy, approvals and verbosity always come from the computer.
  */
-export type SavedDefaults = Pick<Controls, "env" | "modelId" | "budget" | "modelOptions" | "preferredThinkingEffort" | "kupoMode">;
+export type SavedDefaults = Pick<Controls, "env" | "modelId" | "budget" | "modelOptions" | "preferredThinkingEffort" | "kupoMode" | "ultracode">;
 
 const EFFORTS: readonly ThinkingEffort[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const keyFor = (origin: string, deviceId: string): string => `moguri.phone.new-session.v1:${origin}:${deviceId}`;
@@ -30,14 +30,16 @@ function parse(value: unknown): SavedDefaults | null {
   const thinkingEffort = EFFORTS.find((entry) => entry === options.thinkingEffort), preferred = EFFORTS.find((entry) => entry === value.preferredThinkingEffort);
   const kupoMode = kupoModes.find((mode) => mode.id === value.kupoMode)?.id, contextWindow = options.contextWindow;
   if (options.thinkingEffort !== undefined && !thinkingEffort || value.preferredThinkingEffort !== undefined && !preferred || value.kupoMode !== undefined && !kupoMode) return null;
-  if (contextWindow !== undefined && !isCount(contextWindow)) return null;
+  if (contextWindow !== undefined && !isCount(contextWindow) || value.ultracode !== undefined && typeof value.ultracode !== "boolean") return null;
   const modelOptions = { ...(thinkingEffort ? { thinkingEffort } : {}), ...(contextWindow === undefined ? {} : { contextWindow }) };
-  return { env, modelId: value.modelId, budget, ...(Object.keys(modelOptions).length ? { modelOptions } : {}), ...(preferred ? { preferredThinkingEffort: preferred } : {}), ...(kupoMode ? { kupoMode } : {}) };
+  return { env, modelId: value.modelId, budget, ...(Object.keys(modelOptions).length ? { modelOptions } : {}), ...(preferred ? { preferredThinkingEffort: preferred } : {}), ...(kupoMode ? { kupoMode } : {}),
+    ...(typeof value.ultracode === "boolean" ? { ultracode: value.ultracode } : {}) };
 }
 
 /** What a phone may choose out of a session's controls, as it is saved. */
-export function savedFrom({ env, modelId, budget, modelOptions, preferredThinkingEffort, kupoMode }: Controls): SavedDefaults {
-  return { env, modelId, budget, ...(modelOptions ? { modelOptions } : {}), ...(preferredThinkingEffort ? { preferredThinkingEffort } : {}), ...(kupoMode ? { kupoMode } : {}) };
+export function savedFrom({ env, modelId, budget, modelOptions, preferredThinkingEffort, kupoMode, ultracode }: Controls): SavedDefaults {
+  return { env, modelId, budget, ...(modelOptions ? { modelOptions } : {}), ...(preferredThinkingEffort ? { preferredThinkingEffort } : {}), ...(kupoMode ? { kupoMode } : {}),
+    ...(ultracode === undefined ? {} : { ultracode }) };
 }
 
 /** The choice saved for this computer and this pairing, or null when new sessions follow the computer. Unreadable data is discarded. */
@@ -75,9 +77,10 @@ export function savedControls(snapshot: Snapshot, general: Controls, saved: Save
     notes.push("The model you saved for new sessions is not offered by your computer right now. They use your computer's default model.");
     return { controls: placed, notes };
   }
-  const { modelOptions: _options, preferredThinkingEffort: _preferred, kupoMode: _mode, ...rest } = placed;
+  const { modelOptions: _options, preferredThinkingEffort: _preferred, kupoMode: _mode, ultracode: _ultracode, ...rest } = placed;
   const choices = choicesFor(snapshot, { ...rest, modelId: model.id }, null), { thinkingEffort, contextWindow } = saved.modelOptions ?? {};
   const modelOptions = { ...(thinkingEffort && choices.efforts.includes(thinkingEffort) ? { thinkingEffort } : {}), ...(contextWindow && choices.windows.includes(contextWindow) ? { contextWindow } : {}) };
   return { notes, controls: { ...rest, modelId: model.id, ...(Object.keys(modelOptions).length ? { modelOptions } : {}),
-    ...(saved.preferredThinkingEffort ? { preferredThinkingEffort: saved.preferredThinkingEffort } : {}), ...(choices.kupo && saved.kupoMode ? { kupoMode: saved.kupoMode } : {}) } };
+    ...(saved.preferredThinkingEffort ? { preferredThinkingEffort: saved.preferredThinkingEffort } : {}), ...(choices.kupo && saved.kupoMode ? { kupoMode: saved.kupoMode } : {}),
+    ...(model.ultracode && saved.ultracode !== undefined ? { ultracode: saved.ultracode } : {}) } };
 }
