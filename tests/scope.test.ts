@@ -44,6 +44,15 @@ describe("phone command scope", () => {
     expect(() => assertPhoneCommand({ ...start, modelId: "m" })).toThrow(PhoneScopeError);
     for (const type of ["review.note.edit", "review.note.remove", "review.notes.from_pr"]) expect(() => assertPhoneCommand({ type, sessionId: "s", noteId: "n" })).toThrow(PhoneScopeError);
   });
+  it("reviews a pull request without a chat by project and number, and never removes one of its notes", () => {
+    const pull = { projectId: "p", pullRequest: 12 }, start = { type: "review.run.start", ...pull, expectedHeadSha: "a".repeat(40), expectedDigest: "e".repeat(64), confirmCost: true };
+    for (const query of [{ type: "review.notes", ...pull }, { type: "review.diff", ...pull, paths: ["a.ts"] }, { type: "review.run.preview", ...pull }]) expect(() => assertPhoneQuery(query)).not.toThrow();
+    for (const command of [start, { ...start, paths: ["a.ts"] }, { type: "review.note.resolve", ...pull, noteId: "n", resolved: false },
+      { type: "review.notes.send", ...pull, sessionId: "s", noteIds: ["n"], delivery: "queue", expectedRevision: 0 }]) expect(() => assertPhoneCommand(command)).not.toThrow();
+    expect(() => assertPhoneCommand({ ...start, confirmCost: false })).toThrow(/only after you confirm its cost/);
+    expect(() => assertPhoneCommand({ ...start, modelId: "m" })).toThrow(PhoneScopeError);
+    expect(() => assertPhoneCommand({ type: "review.note.remove", ...pull, noteId: "n" })).toThrow(PhoneScopeError);
+  });
   it("answers, notes, prompts and stops an external session, and never installs the hook or takes a session over", () => {
     expect(() => assertPhoneCommand({ type: "external.approval.respond", requestId: "r", allow: true })).not.toThrow();
     expect(() => assertPhoneCommand({ type: "external.note.queue", id: "e", text: "Generated note" })).not.toThrow();

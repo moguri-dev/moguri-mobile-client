@@ -168,6 +168,68 @@ test("cannot start a review while the computer has no review model", async ({ pa
   await expect(ask.getByRole("button", { name: /^Start review/ })).toHaveCount(0);
 });
 
+/** Opens the review of a pull request from the project's list, in a chat that is not linked to it. */
+async function openPullReview(page: Page, title: RegExp) {
+  await openSession(page, /Draft release notes/);
+  await pane(page, "Code change");
+  await page.getByRole("tab", { name: "Open or link" }).click();
+  await page.getByRole("list", { name: "Project pull requests" }).getByRole("button", { name: title }).click();
+  await page.getByRole("button", { name: "Review with the agent" }).click();
+}
+
+test("reviews a pull request without a chat: cost first, stop, notes, resolve and send", async ({ page }) => {
+  await openPullReview(page, /Rename the sample widget/);
+  const agent = page.getByRole("region", { name: "Review agent" }), ask = page.getByRole("dialog", { name: "Start a review" });
+  await expect(page.getByLabel("Pull request state")).toContainText("Open demo-rename into main at aaaaaaa");
+  await agent.getByRole("button", { name: "Review this pull request" }).click();
+  await expect(ask.getByLabel("Review to start").locator("dt")).toHaveText(["Change", "Files", "Work items", "Reviewer", "Sent", "Cost"]);
+  await expect(ask.getByText(/^Skipped as a work item: other-owner/)).toBeVisible();
+  await expectTouchTargets(ask.locator("button, summary"));
+  await shot(page, "pull-review-cost");
+  expect(sent("review.run.start")).toHaveLength(0);
+  await ask.getByRole("button", { name: /^Start review/ }).click();
+  await expect(agent.getByRole("status")).toContainText("Running");
+  expect(sent("review.run.start")).toMatchObject([{ projectId: "project-sample", pullRequest: 12, expectedHeadSha: "a".repeat(40), confirmCost: true }]);
+  await agent.getByRole("button", { name: "Stop the review" }).click();
+  await expect(agent.getByRole("status")).toContainText("Stopped");
+  await agent.getByRole("button", { name: "Review this pull request" }).click();
+  await ask.getByRole("button", { name: /^Start review/ }).click();
+  await expect(agent.getByRole("status")).toContainText("Running");
+  gateway.reviews.finish({ projectId: "project-sample", pullRequest: 12 });
+  await expect(agent.getByRole("status")).toContainText("Finished: 1 finding");
+  const notes = page.getByRole("region", { name: "Review notes" }), note = notes.getByRole("listitem");
+  await expect(note.getByText("src/widgets/demo-widget.ts:2")).toBeVisible();
+  await note.getByRole("button", { name: /^Resolve the note on/ }).click();
+  await expect(note.getByText("Resolved", { exact: true })).toBeVisible();
+  await note.getByRole("button", { name: "Reopen" }).click();
+  await expectTouchTargets(page.getByRole("region", { name: "Review of pull request 12" }).locator("button, summary"));
+  await shot(page, "pull-review-notes");
+  await notes.getByRole("button", { name: "Send 1 note to the agent" }).click();
+  await expect(note.getByText("Review agent, sent to Tidy the demo README")).toBeVisible();
+  expect(session("session-done").queue[0]?.text).toContain("Generated finding");
+});
+
+test("picks the files of a large pull request from a fork, and says why no chat can take its notes", async ({ page }) => {
+  gateway.setPull(13, { title: "Generated fork change", draft: true, headRepository: "sample-fork/sample-project" });
+  gateway.reviews.oversize(true);
+  await openPullReview(page, /Generated fork change/);
+  await expect(page.getByLabel("Pull request state")).toContainText("OpenDraftFork");
+  await page.getByRole("button", { name: "Review this pull request" }).click();
+  const ask = page.getByRole("dialog", { name: "Start a review" });
+  await expect(ask.getByRole("alert")).toContainText("larger than 512 KiB");
+  await expect(ask.getByRole("button", { name: /^Start review/ })).toHaveCount(0);
+  await ask.getByRole("checkbox", { name: /demo-widget\.ts/ }).check();
+  await ask.getByRole("button", { name: "Use 1 file" }).click();
+  await expect(ask.getByText("Left out, because you did not pick them: docs/logo.png.")).toBeVisible();
+  await shot(page, "pull-review-files");
+  await ask.getByRole("button", { name: /^Start review/ }).click();
+  await expect(page.getByRole("region", { name: "Review agent" }).getByRole("status")).toContainText("Running");
+  expect(sent("review.run.start")).toMatchObject([{ pullRequest: 13, paths: ["src/widgets/demo-widget.ts"] }]);
+  gateway.reviews.finish({ projectId: "project-sample", pullRequest: 13 });
+  await expect(page.getByText(/comes from the fork sample-fork\/sample-project and no chat is linked to it/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Send/ })).toHaveCount(0);
+});
+
 test("shows no External tab until the computer watches external sessions", async ({ page }) => {
   await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox (2)", "Sessions"]);
   gateway.external.observe();

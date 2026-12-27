@@ -262,6 +262,7 @@ article .button { margin-top: 8px; }
 /* Review notes, the review agent and the change they are written on. */
 .review h2 { font-size: 1rem; margin: 16px 0 8px; } .review .card h2, .review .pane-bar h2 { margin: 0; }
 .review .pane-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0 8px; }
+.fold summary { min-height: 44px; line-height: 44px; cursor: pointer; }
 .requirements { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; } .requirements .badge { margin-left: 0; } .requirements small { color: var(--muted); overflow-wrap: anywhere; }
 .notes { display: grid; gap: 8px; } .note { margin-top: 0; }
 .note .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .note .meta input { width: 24px; height: 24px; flex: none; margin: 10px 4px 10px 0; }

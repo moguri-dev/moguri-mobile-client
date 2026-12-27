@@ -102,10 +102,13 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
   };
   const attachments = fakeAttachments(sessionById);
   /** The snapshot carries the review notes, the review runs and the external sessions, so each change to them is written back. */
-  const reviews = fakeReviews(sessionById, (sessionId, text, delivery) => {
-    const id = randomUUID();
-    updateSession(sessionId, (session) => ({ queue: [...session.queue, { id, text, attachments: [], delivery }], queueRevision: session.queueRevision + 1 }));
-    return id;
+  const reviews = fakeReviews({
+    sessionById, sessions: () => snapshot.sessions, pull: panes.pull,
+    queue: (sessionId, text, delivery) => {
+      const id = randomUUID();
+      updateSession(sessionId, (session) => ({ queue: [...session.queue, { id, text, attachments: [], delivery }], queueRevision: session.queueRevision + 1 }));
+      return id;
+    },
   });
   const external = fakeExternal(() => snapshot);
   const publish = (event_type: string, payload: Record<string, unknown>) => {
@@ -408,7 +411,12 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         const terminalRead = url.pathname === "/phone/v1/terminal" || body?.type === "terminal.read" || body?.type === "activity.list" || body?.type === "activity.read";
         if (url.pathname === "/phone/v1/query") assertPhoneQuery(body as { type: string } & Record<string, unknown>);
         if (body?.type === "attachment.staged") return send(response, 200, attachments.staged(body));
-        if (body?.type === "review.notes" || body?.type === "session.review_diff" || body?.type === "review.run.preview") return send(response, 200, reviews.read(body as unknown as Parameters<typeof reviews.read>[0]));
+        if (body?.type === "review.notes" || body?.type === "session.review_diff" || body?.type === "review.run.preview" || body?.type === "review.diff") {
+          const before = reviews.notes(), result = reviews.read(body as unknown as Parameters<typeof reviews.read>[0]);
+          // Reading a pull request's notes may mark those of another commit outdated, which the phone learns like any other change.
+          if (reviews.notes() !== before) publish("review.note_changed", {});
+          return send(response, 200, result);
+        }
         if (typeof body?.type === "string" && body.type.startsWith("external.")) return send(response, 200, external.read(body as unknown as Parameters<typeof external.read>[0]));
         if (body?.type === "routing.options" || body?.type === "routing.modes") return send(response, 200, routingRead(snapshot, body as { type: string; sessionId?: unknown }));
         if (!terminalRead) return send(response, 200, panes.read(body as unknown as PlatformQuery));
@@ -599,13 +607,16 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     offerModel: (model: ModelInfo) => { snapshot = { ...snapshot, provider: { ...snapshot.provider, models: [...snapshot.provider.models, model] } }; emit("provider.updated", null, {}); },
     /** Changes the settings on the computer without telling the phone, so the phone's next settings change is at an old revision. */
     touchSettings: () => { snapshot = { ...snapshot, settings: { ...snapshot.settings, revision: snapshot.settings.revision + 1 } }; },
-    /** The review agent of the generated computer: `finish`, `chooseModel`, `changeInput` and `oversize`. Each tells the phone. */
+    /** The review agent of the generated computer: `finish`, `chooseModel`, `changeInput`, `githubOffline` and `oversize`. Each tells the phone. */
     reviews: {
-      finish: (sessionId: string) => { reviews.finish(sessionId); publish("review.run_finished", {}); },
+      finish: (owner: Parameters<typeof reviews.finish>[0]) => { reviews.finish(owner); publish("review.run_finished", {}); },
       chooseModel: (modelId: string | null) => reviews.chooseModel(modelId),
       changeInput: () => reviews.changeInput(),
+      githubOffline: (reason: string | null) => reviews.githubOffline(reason),
       oversize: (over: boolean) => reviews.oversize(over),
     },
+    /** Adds or changes a pull request of the generated repository, as someone else does on GitHub. */
+    setPull: panes.setPull,
     /** Claude Code sessions started outside Moguri: `observe` lists two of them with the setting on and the hook installed. Each tells the phone. */
     external: {
       observe: () => {

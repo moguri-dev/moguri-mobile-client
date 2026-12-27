@@ -26,6 +26,7 @@
 - Continue a chat that a usage limit stopped on another account or model the computer offers for it, after a question on the phone. Switching the account selects it for every new turn of that agent in the profile, and spends that account's plan.
 - Turn **Ultracode** on or off for a chat that runs a Claude Code agent model. It uses more of your plan.
 - Write review notes on a session's change, resolve or reopen them and send them to the session's agent. Start the review agent after seeing its estimated cost, and stop it. A review is one metered request to the review model chosen on the computer and counts against the session's budget.
+- Do the same on any open pull request of the project's own repository that has no chat, except write a note. Such a review counts against the profile's budget and the global one, not a session's. Its notes can be sent only to a chat that owns the pull request's branch or is linked to it.
 - For Claude Code sessions started outside Moguri (only with **External sessions** on, and for answers and notes only with Moguri's hook installed on the computer): read their recent activity and the end of their transcript, allow or deny the one tool call a session asks permission for, queue or withdraw a note, and send a prompt to or stop a background session. An allowed call runs with that session's own permissions on your computer; no Moguri budget, cap or approval rule applies to such a session.
 
 Every action is recorded as yours, with the phone's device ID as provenance.

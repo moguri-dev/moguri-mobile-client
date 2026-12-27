@@ -106,6 +106,63 @@ describe("review notes and the review agent through the gateway", () => {
   });
 });
 
+describe("the review of a pull request without a chat through the gateway", () => {
+  const owner = { projectId: "project-sample", pullRequest: 13 }, HEAD = "a".repeat(40), MOVED = "c".repeat(40);
+  const read = async () => (await client.query({ type: "review.notes", ...owner })).pullRequest!;
+  const begin = async (paths?: string[]) => {
+    const picked = paths ? { paths } : {}, preview = await client.query({ type: "review.run.preview", ...owner, ...picked });
+    return client.command({ type: "review.run.start", ...owner, expectedHeadSha: HEAD, expectedDigest: preview.inputDigest, confirmCost: true, ...picked });
+  };
+  beforeEach(() => gateway.setPull(13, { title: "Generated fork change", draft: true, headRepository: "sample-fork/sample-project" }));
+
+  it("reports state, draft and fork, and why no chat can take the notes", async () => {
+    expect(await read()).toMatchObject({ state: "open", draft: true, fork: "sample-fork/sample-project", headSha: HEAD, diagnostic: null, send: { sessionIds: [], reason: expect.stringContaining("no chat is linked to it") } });
+    await expect(client.query({ type: "review.notes", projectId: "project-sample", pullRequest: 99 })).rejects.toMatchObject({ code: "review_pr_missing" });
+    gateway.reviews.githubOffline("GitHub could not be reached.");
+    expect(await read()).toMatchObject({ state: "unknown", headSha: null, diagnostic: "GitHub could not be reached." });
+  });
+  it("starts one review at the previewed commit, stops it, and keeps its notes apart from the chats' notes", async () => {
+    const { id } = await begin();
+    expect(phone().reviewRuns).toMatchObject([{ id, sessionId: null, projectId: "project-sample", target: { number: 13, headSha: HEAD }, status: "running" }]);
+    await expect(begin()).rejects.toMatchObject({ code: "review_running" });
+    await client.command({ type: "review.run.stop", runId: id! });
+    expect(phone().reviewRuns?.[0]?.status).toBe("stopped");
+    await begin();
+    gateway.reviews.finish(owner);
+    await client.refreshNow();
+    const note = phone().reviewNotes![0]!;
+    expect(note).toMatchObject({ sessionId: null, projectId: "project-sample", state: "open", line: 2 });
+    expect((await client.query({ type: "review.notes", sessionId: "session-done" })).notes).toEqual([]);
+    await client.command({ type: "review.note.resolve", ...owner, noteId: note.id, resolved: true });
+    expect(phone().reviewNotes![0]!.state).toBe("resolved");
+    await client.command({ type: "review.note.resolve", ...owner, noteId: note.id, resolved: false });
+    const send = { type: "review.notes.send" as const, ...owner, sessionId: "session-done", noteIds: [note.id], delivery: "queue" as const, expectedRevision: 0 };
+    await expect(client.command(send)).rejects.toMatchObject({ code: "review_send_chat" });
+    gateway.setPull(13, { url: "https://github.com/sample-owner/sample-project/pull/12" });
+    await client.command(send);
+    expect(phone().reviewNotes![0]).toMatchObject({ state: "sent", sentSessionId: "session-done" });
+  });
+  it("refuses a start after new commits or a merge, and marks the notes of the old commit outdated", async () => {
+    await begin();
+    gateway.reviews.finish(owner);
+    gateway.setPull(13, { headSha: MOVED });
+    await expect(begin()).rejects.toMatchObject({ code: "review_head_moved" });
+    expect((await client.query({ type: "review.notes", ...owner })).notes[0]!.state).toBe("outdated");
+    await client.refreshNow();
+    expect(phone().reviewNotes![0]!.state).toBe("outdated");
+    gateway.setPull(13, { state: "merged" });
+    await expect(client.query({ type: "review.run.preview", ...owner })).rejects.toMatchObject({ code: "review_pr_closed" });
+    expect((await client.query({ type: "review.notes", ...owner })).notes).toHaveLength(1);
+  });
+  it("needs picked files over the size bound, and names what was left out", async () => {
+    gateway.reviews.oversize(true);
+    expect(await client.query({ type: "review.diff", ...owner })).toMatchObject({ overLimit: true, diff: "" });
+    await expect(begin()).rejects.toMatchObject({ code: "review_diff_limit" });
+    await begin(["src/widgets/demo-widget.ts"]);
+    expect(phone().reviewRuns?.[0]?.truncation.omittedFiles).toEqual(["docs/logo.png"]);
+  });
+});
+
 describe("external sessions through the gateway", () => {
   const external = (id: string): ExternalSession | undefined => phone().external?.sessions.find((entry) => entry.id === id);
   beforeEach(async () => { gateway.external.observe(); await client.refreshNow(); });
