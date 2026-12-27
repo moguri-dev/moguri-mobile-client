@@ -169,9 +169,9 @@ test("cannot start a review while the computer has no review model", async ({ pa
 });
 
 test("shows no External tab until the computer watches external sessions", async ({ page }) => {
-  await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox", "Sessions"]);
+  await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox (2)", "Sessions"]);
   gateway.external.observe();
-  await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox (1)", "Sessions", "External"]);
+  await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox (3)", "Sessions", "External"]);
 });
 
 test("answers an external session's permission request from the Inbox", async ({ page }) => {
@@ -186,7 +186,7 @@ test("answers an external session's permission request from the Inbox", async ({
   expect(sent("external.approval.respond")).toEqual([{ type: "external.approval.respond", requestId: EXTERNAL_REQUEST, allow: true }]);
   await expect(page.getByRole("list", { name: "Answered requests" }).getByRole("listitem")).toHaveCount(1);
   await page.getByRole("button", { name: "Back to list" }).click();
-  await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox", "Sessions", "External"]);
+  await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox (2)", "Sessions", "External"]);
 });
 
 test("lists external sessions, reads one, and queues and withdraws a note", async ({ page }) => {
