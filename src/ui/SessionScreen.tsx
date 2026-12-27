@@ -1,4 +1,4 @@
-import { describeInterruption, isAskMoguriSession, isRepositoryCreationCall, sessionIndicator, sessionTitle, type Session, type SessionInterruption, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
+import { isAskMoguriSession, isRepositoryCreationCall, sessionIndicator, sessionTitle, type Session, type Snapshot, type UserQuestion } from "@moguri-dev/sdk";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { AgentCommands } from "./AgentCommands.tsx";
@@ -10,9 +10,11 @@ import { Composer, type Fill } from "./Composer.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { useAction } from "./hooks.ts";
 import { Icon, IconButton, type IconName } from "./Icon.tsx";
+import { InterruptedNotice } from "./Interrupted.tsx";
 import { describeTool, isBusy, openQuestions, sessionPlace } from "./model.ts";
 import { Options } from "./Options.tsx";
 import { CodeChange, WorkItem } from "./panes/GithubPanes.tsx";
+import { Review } from "./panes/Review.tsx";
 import { SideChat } from "./panes/SideChat.tsx";
 import { Files, Insights, Plan } from "./panes/WorkspacePanes.tsx";
 import { Queue } from "./Queue.tsx";
@@ -23,11 +25,11 @@ import { optionRows, SessionControls } from "./SessionOptions.tsx";
 import { Tabs } from "./Tabs.tsx";
 import { Terminal } from "./Terminal.tsx";
 
-type View = "chat" | "terminal" | "commands" | "code" | "files" | "plan" | "work" | "side" | "insights";
+type View = "chat" | "terminal" | "commands" | "code" | "review" | "files" | "plan" | "work" | "side" | "insights";
 /** The desktop's session panes. Code and files need a repository, a work item needs one project, and a side chat cannot start another. */
 function sessionViews(session: Session): { id: View; label: ReactNode }[] {
   const code = Boolean(session.projectId || session.repositories), views: [View, string, IconName, boolean][] = [
-    ["chat", "Chat", "Comment", true], ["terminal", "Terminal", "Terminal", true], ["commands", "Agent commands", "Agent", true], ["code", "Code change", "PR", code], ["files", "Files", "Files", code],
+    ["chat", "Chat", "Comment", true], ["terminal", "Terminal", "Terminal", true], ["commands", "Agent commands", "Agent", true], ["code", "Code change", "PR", code], ["review", "Review", "Review", code], ["files", "Files", "Files", code],
     ["plan", "Plan", "Plan", true], ["work", "Work item", "Issue", Boolean(session.projectId)], ["side", "Side chat", "SideChat", session.kind === "agent"], ["insights", "Insights", "Insights", true],
   ];
   return views.filter(([, , , shown]) => shown).map(([id, label, icon]) => ({ id, label: <><Icon name={icon} /> {label}</> }));
@@ -82,6 +84,7 @@ export function SessionScreen({ client, origin, deviceId, snapshot, session, onB
       {view === "terminal" && <Terminal client={client} snapshot={snapshot} session={session} />}
       {view === "commands" && <AgentCommands client={client} session={session} />}
       {view === "code" && <CodeChange {...pane} />}
+      {view === "review" && <Review client={client} session={session} snapshot={snapshot} />}
       {view === "files" && <Files client={client} session={session} />}
       {view === "plan" && <Plan client={client} session={session} />}
       {view === "work" && <WorkItem {...pane} />}
@@ -117,19 +120,6 @@ function AskMoguriIntro({ onChoose }: { onChoose: ((prompt: string) => void) | n
           <div className="starters">{group.starters.map((starter) => <button key={starter.label} type="button" onClick={() => onChoose(starter.prompt)}>{starter.label}</button>)}</div>
         </div>
       ))}
-    </section>
-  );
-}
-
-/** Work that a quit, a restart or a usage limit stopped. Continue asks the agent to pick it up; dismissing the reminder is done on the computer. */
-function InterruptedNotice({ client, snapshot, session, interruption }: { client: PhoneClient; snapshot: Snapshot; session: Session; interruption: SessionInterruption }) {
-  const { busy, error, run } = useAction();
-  return (
-    <section className="card attention" aria-label="Interrupted work">
-      <h2>Interrupted work</h2>
-      <p>{describeInterruption(interruption, snapshot.settings.values.interactions?.continueAfterLimit !== false)}. Continue asks the agent to check where it left off first.</p>
-      <div className="actions"><button type="button" className="primary" disabled={busy} onClick={() => void run(() => client.command({ type: "session.continue", sessionId: session.id }))}>Continue</button></div>
-      {error && <p className="error" role="alert">{error}</p>}
     </section>
   );
 }

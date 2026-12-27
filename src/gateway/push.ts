@@ -75,7 +75,10 @@ export async function disablePush(client: PhoneClient): Promise<PushSupport> {
 }
 
 /** `#session=<id>` is how a tapped notification names the session to open. */
-export function sessionFromHash(hash: string): string | null {
-  const match = /(?:^#|&)session=([^&]+)/.exec(hash);
+export const sessionFromHash = (hash: string): string | null => fromHash(hash, "session");
+/** `#external=<id>` names a Claude Code session started outside Moguri, when that is what needs the user. */
+export const externalFromHash = (hash: string): string | null => fromHash(hash, "external");
+function fromHash(hash: string, name: "session" | "external"): string | null {
+  const match = new RegExp(`(?:^#|&)${name}=([^&]+)`).exec(hash);
   return match?.[1] ? decodeURIComponent(match[1]) : null;
 }

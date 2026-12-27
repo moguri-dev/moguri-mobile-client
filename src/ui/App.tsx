@@ -3,8 +3,12 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { PhoneClient } from "../gateway/client.ts";
 import { clearCredential, loadCredential, type DeviceCredential } from "../gateway/credential.ts";
 import { computerName } from "../gateway/computer.ts";
-import { pushSupport, sessionFromHash } from "../gateway/push.ts";
+import { externalFromHash, pushSupport, sessionFromHash } from "../gateway/push.ts";
+import { waitingExternalApprovals } from "@moguri-dev/sdk";
 import { ConnectionBanner } from "./ConnectionBanner.tsx";
+import { ExternalList, ExternalRequests, ExternalScreen, hasExternal } from "./External.tsx";
+import { FavoriteModelsProvider } from "./favorites.tsx";
+import { ContinueAll } from "./Interrupted.tsx";
 import { Inbox } from "./Inbox.tsx";
 import { Icon, IconButton } from "./Icon.tsx";
 import { NewSession } from "./NewSession.tsx";
@@ -42,11 +46,17 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
   const client = useMemo(() => new PhoneClient(origin, credential), [origin, credential]);
   const { snapshot, status, error } = useMoguri(client);
   const link = useSyncExternalStore(client.subscribeLink, client.getLink);
-  const [tab, setTab] = useState<"inbox" | "sessions">("inbox"), [screen, setScreen] = useState<"home" | "new" | "settings">("home");
+  const [tab, setTab] = useState<"inbox" | "sessions" | "external">("inbox"), [screen, setScreen] = useState<"home" | "new" | "settings">("home");
   const [sessionId, setSessionId] = useState<string | null>(() => sessionFromHash(location.hash));
+  const [externalId, setExternalId] = useState<string | null>(() => externalFromHash(location.hash));
   useEffect(() => {
-    // A tapped notification opens the app, or focuses it, on `#session=<id>`.
-    const opened = () => { const id = sessionFromHash(location.hash); if (id) { setSessionId(id); setScreen("home"); history.replaceState(null, "", location.pathname + location.search); } };
+    // A tapped notification opens the app, or focuses it, on `#session=<id>`, or on `#external=<id>` for a session started outside Moguri.
+    const opened = () => {
+      const id = sessionFromHash(location.hash), external = id ? null : externalFromHash(location.hash);
+      if (!id && !external) return;
+      setSessionId(id); setExternalId(external); setScreen("home");
+      history.replaceState(null, "", location.pathname + location.search);
+    };
     opened();
     window.addEventListener("hashchange", opened);
     return () => window.removeEventListener("hashchange", opened);
@@ -66,17 +76,19 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
   const left = useCallback((sessionIds: string[]) => setSessionId((open) => open !== null && sessionIds.includes(open) ? null : open), []);
   const actions = useSessionActions({ client, snapshot, onGone: left });
   // What an action did is said on the list it changed. Opening anything else takes the notice down.
-  const home = screen === "home" && !session, noticed = actions.notice !== null, { dismiss } = actions;
+  const external = externalId ? snapshot?.external?.sessions.find((candidate) => candidate.id === externalId) ?? null : null;
+  const home = screen === "home" && !session && !external, noticed = actions.notice !== null, { dismiss } = actions;
   useEffect(() => { if (noticed && !home) dismiss(); }, [noticed, home, dismiss]);
   const banner = <ConnectionBanner status={status} error={error} link={link} stale={snapshot !== null} onRetry={() => client.open()} />;
-  if (screen === "settings") return <>{banner}<Settings client={client} origin={origin} credential={credential} status={status} error={error} link={link} snapshot={snapshot} onBack={() => setScreen("home")} onForget={onForget} /></>;
-  if (snapshot && session) return <>{banner}<SessionScreen key={session.id} client={client} origin={origin} deviceId={credential.deviceId} snapshot={snapshot} session={session} onOpenSession={setSessionId} onActions={actions.open}
-    onBack={() => setSessionId(session.kind === "side" ? session.parentSessionId ?? null : null)} />{actions.sheets}</>;
-  if (snapshot && screen === "new") return <>{banner}<NewSession client={client} snapshot={snapshot} saved={loadSessionDefaults(origin, credential.deviceId)} onBack={() => setScreen("home")} onCreated={(id) => { setScreen("home"); setSessionId(id); }} /></>;
-  const unread = snapshot ? inboxEntries(snapshot).filter((entry) => !entry.attention.acknowledged).length : 0;
-  return (
-    <>
-      {banner}
+  const unread = snapshot ? inboxEntries(snapshot).filter((entry) => !entry.attention.acknowledged).length + waitingExternalApprovals(snapshot).length : 0;
+  const externals = snapshot !== null && hasExternal(snapshot), shownTab = tab === "external" && !externals ? "inbox" : tab;
+  const openSession = (id: string) => { setExternalId(null); setSessionId(id); };
+  const page = screen === "settings" ? <Settings client={client} origin={origin} credential={credential} status={status} error={error} link={link} snapshot={snapshot} onBack={() => setScreen("home")} onForget={onForget} />
+    : snapshot && session ? <><SessionScreen key={session.id} client={client} origin={origin} deviceId={credential.deviceId} snapshot={snapshot} session={session} onOpenSession={setSessionId} onActions={actions.open}
+      onBack={() => setSessionId(session.kind === "side" ? session.parentSessionId ?? null : null)} />{actions.sheets}</>
+    : snapshot && external ? <ExternalScreen key={external.id} client={client} snapshot={snapshot} session={external} onBack={() => setExternalId(null)} />
+    : snapshot && screen === "new" ? <NewSession client={client} snapshot={snapshot} saved={loadSessionDefaults(origin, credential.deviceId)} onBack={() => setScreen("home")} onCreated={(id) => { setScreen("home"); openSession(id); }} />
+    : <>
       <main className="home">
         <div className="top">
           <header className="bar">
@@ -89,13 +101,16 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
               <button className="primary" disabled={!snapshot} onClick={() => setScreen("new")}><Icon name="Plus" /> New session</button>
             </div>
           </header>
-          <Tabs label="Home" selected={tab} onSelect={setTab} tabs={[{ id: "inbox", label: <><Icon name="Inbox" /> Inbox{unread ? ` (${unread})` : ""}</> }, { id: "sessions", label: <><Icon name="Group" /> Sessions</> }]} />
+          <Tabs label="Home" selected={shownTab} onSelect={setTab} tabs={[{ id: "inbox", label: <><Icon name="Inbox" /> Inbox{unread ? ` (${unread})` : ""}</> }, { id: "sessions", label: <><Icon name="Group" /> Sessions</> },
+            ...(externals ? [{ id: "external" as const, label: <><Icon name="External" /> External</> }] : [])]} />
         </div>
         {!snapshot ? <p className="empty">Your Inbox and sessions show here once your computer answers.</p>
-          : tab === "inbox" ? <Inbox client={client} snapshot={snapshot} onOpen={setSessionId} /> : <SessionList snapshot={snapshot} filters={filters} onFilters={setFilters} onOpen={setSessionId} onActions={actions.open} />}
+          : shownTab === "inbox" ? <><ExternalRequests snapshot={snapshot} onOpen={setExternalId} /><Inbox client={client} snapshot={snapshot} onOpen={openSession} quiet={waitingExternalApprovals(snapshot).length > 0} /></>
+          : shownTab === "external" ? <ExternalList snapshot={snapshot} onOpen={setExternalId} />
+          : <><ContinueAll client={client} snapshot={snapshot} /><SessionList snapshot={snapshot} filters={filters} onFilters={setFilters} onOpen={openSession} onActions={actions.open} /></>}
       </main>
       {actions.sheets}
       {actions.notice}
-    </>
-  );
+    </>;
+  return <FavoriteModelsProvider client={client} snapshot={snapshot}>{banner}{page}</FavoriteModelsProvider>;
 }

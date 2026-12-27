@@ -6,11 +6,12 @@ import { SessionName } from "./SessionName.tsx";
 
 const reasons: Record<string, string> = { question: "Question", approval: "Approval", failed: "Error", "script-review": "Script review", "pr-ready": "Ready to merge" };
 
-export function Inbox({ client, snapshot, onOpen }: { client: PhoneClient; snapshot: Snapshot; onOpen: (sessionId: string) => void }) {
+/** `quiet` leaves out the line that nothing needs the user, for when something else on the screen already does. */
+export function Inbox({ client, snapshot, onOpen, quiet = false }: { client: PhoneClient; snapshot: Snapshot; onOpen: (sessionId: string) => void; quiet?: boolean }) {
   const entries = inboxEntries(snapshot);
   const { busy, error, run } = useAction();
   const unread = entries.filter((entry) => !entry.attention.acknowledged).map((entry) => entry.attention.id);
-  if (!entries.length) return <p className="empty">Nothing needs you right now.</p>;
+  if (!entries.length) return quiet ? null : <p className="empty">Nothing needs you right now.</p>;
   return (
     <section aria-label="Inbox">
       {unread.length > 0 && (

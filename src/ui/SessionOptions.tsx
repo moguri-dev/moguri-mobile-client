@@ -1,7 +1,7 @@
 import { BUDGET_WARNING, ClientError, envLabel, kupoModes, type Controls, type Env, type KupoMode, type Session, type Snapshot, type ThinkingEffort } from "@moguri-dev/sdk";
 import { useState } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
-import { budgetLabel, choicesFor, effortLabel, envChoices, losesModel, parseBudget, windowLabel, withBudget, withEffort, withEnv, withKupoMode, withModel, withWindow, type KupoRouting } from "./controls.ts";
+import { budgetLabel, choicesFor, effortLabel, envChoices, losesModel, parseBudget, windowLabel, withBudget, withEffort, withEnv, withKupoMode, withModel, withUltracode, withWindow, type KupoRouting } from "./controls.ts";
 import { useAction, useRead } from "./hooks.ts";
 import { isBusy, isKupo, kupoDecisionModel, sessionOptions } from "./model.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
@@ -12,6 +12,7 @@ import { Sheet } from "./Sheet.tsx";
 export function optionRows(snapshot: Pick<Snapshot, "provider">, controls: Controls): [name: string, value: string][] {
   const { model, effort, env } = sessionOptions(snapshot, controls), window = controls.modelOptions?.contextWindow;
   return [["Model", model], ["Effort", effort], ["Runs on", env], ...(window ? [["Context window", windowLabel(window)] as [string, string]] : []),
+    ...(controls.ultracode ? [["Ultracode", "On"] as [string, string]] : []),
     ...(controls.budget?.kind === "limited" ? [["Budget", budgetLabel(controls.budget)] as [string, string]] : [])];
 }
 
@@ -29,7 +30,7 @@ export function OptionsLine({ label, rows, onChange }: { label: string; rows: re
 }
 
 /**
- * Pickers for what a phone may choose: model, effort, context window, Kupo routing, Env and budget. Every choice is reported through
+ * Pickers for what a phone may choose: model, effort, context window, Ultracode, Kupo routing, Env and budget. Every choice is reported through
  * `onChange` as the whole controls; what is shown is always `controls`, so a refused choice leaves the pickers on the true values.
  * Autonomy, automatic approvals and verbosity have no control here.
  */
@@ -66,6 +67,10 @@ export function OptionsSheet({ snapshot, controls, routing, kupoNote, busy, erro
           </select>
         </label>
       ) : <p className="fixed-option"><span>Effort</span> {effortName}</p>}
+      {choices.model?.ultracode && <>
+        <label className="choice"><input type="checkbox" checked={controls.ultracode === true} disabled={off} onChange={(event) => onChange(withUltracode(controls, event.target.checked))} />Ultracode</label>
+        <p className="hint">Claude Code plans a workflow of subagents for each larger task. It uses more of your plan, so a usage limit is reached sooner. It needs Claude Code 2.1.284 or later on your computer.</p>
+      </>}
       {choices.kupo && choices.modes.length > 0 && (
         <label>Kupo routing
           <select aria-label="Kupo routing" value={controls.kupoMode && choices.modes.includes(controls.kupoMode) ? controls.kupoMode : ""} disabled={off} onChange={(event) => { if (event.target.value) onChange(withKupoMode(controls, event.target.value as KupoMode)); }}>

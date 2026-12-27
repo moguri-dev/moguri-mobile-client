@@ -1,7 +1,7 @@
 import { envLabel, fallbackUnavailableDefaultModel, isAgentHarnessModel, modelContextWindows, modelsForEnv, PHONE_CONTROL_KEYS, resolveControls, selectModelControls, type ControlDefaults, type Controls, type Env, type KupoMode, type KupoModeAvailability, type KupoOptionsReport, type ModelInfo, type Snapshot, type ThinkingEffort } from "@moguri-dev/sdk";
 
 /**
- * The session options a phone may choose: model, effort, context window, Kupo mode, Env and budget. Autonomy, automatic approvals and
+ * The session options a phone may choose: model, effort, context window, Ultracode, Kupo mode, Env and budget. Autonomy, automatic approvals and
  * verbosity are locked: every function here copies them from the controls it is given and none takes them as input.
  */
 export type Budget = Controls["budget"];
@@ -61,6 +61,8 @@ export function withEffort(controls: Controls, effort: ThinkingEffort | null): C
 }
 export const withWindow = (controls: Controls, contextWindow: number | null): Controls => withOptions(controls, { contextWindow });
 export const withBudget = (controls: Controls, budget: Budget): Controls => ({ ...controls, budget });
+/** Ultracode for a Claude Agent model. Off is said outright, so a default that turns it on does not come back. */
+export const withUltracode = (controls: Controls, ultracode: boolean): Controls => ({ ...controls, ultracode });
 export const withKupoMode = (controls: Controls, kupoMode: KupoMode): Controls => ({ ...controls, kupoMode });
 /** A model the new Env does not offer is cleared, never replaced: the user picks one that runs there. */
 export function withEnv(snapshot: Pick<Snapshot, "provider">, controls: Controls, env: Env): Controls {
@@ -93,11 +95,12 @@ export function overridesFor(defaults: Controls, chosen: Controls): ControlDefau
   const overrides: ControlDefaults = {};
   if (chosen.env !== defaults.env) overrides.env = chosen.env;
   if (!same(chosen.budget, defaults.budget)) overrides.budget = chosen.budget;
-  const model = (["modelId", "modelOptions", "preferredThinkingEffort", "kupoMode"] as const).some((key) => !same(chosen[key], defaults[key]));
+  const model = (["modelId", "modelOptions", "preferredThinkingEffort", "kupoMode", "ultracode"] as const).some((key) => !same(chosen[key], defaults[key]));
   if (model) {
     overrides.modelId = chosen.modelId;
     overrides.modelOptions = chosen.modelOptions ?? {};
     if (chosen.kupoMode !== undefined) overrides.kupoMode = chosen.kupoMode;
+    if (chosen.ultracode !== undefined) overrides.ultracode = chosen.ultracode;
     if (chosen.preferredThinkingEffort !== undefined) overrides.preferredThinkingEffort = chosen.preferredThinkingEffort;
   }
   const keys = Object.keys(overrides);

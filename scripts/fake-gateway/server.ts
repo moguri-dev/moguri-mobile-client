@@ -4,13 +4,15 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { PHONE_UPLOAD_BODY_BYTES, PHONE_UPLOAD_COMMAND_TYPES, PROTOCOL_VERSION, runningSessionNames, runningSessions, sessionChildBindings, sessionSubtree, type Command, type Controls, type PhoneHostVersions, type PlatformQuery, type PublicMessage, type RoutingTurn, type Session, type SessionChildrenReview, type SessionInterruption, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
+import { limitResumeRefusal, MAX_FAVORITE_MODELS, PHONE_UPLOAD_BODY_BYTES, PHONE_UPLOAD_COMMAND_TYPES, PROTOCOL_VERSION, runningSessionNames, runningSessions, sessionChildBindings, sessionSubtree, type Command, type Controls, type HarnessLimit, type ModelInfo, type PhoneHostVersions, type PlatformQuery, type PublicMessage, type RoutingTurn, type Session, type SessionChildrenReview, type SessionInterruption, type Snapshot, type StoredEvent } from "@moguri-dev/sdk";
 import { assertPhoneCommand, assertPhoneQuery, PhoneScopeError } from "../../src/gateway/scope.ts";
 import { fakeAttachments } from "./attachments.ts";
 import { FIXTURE_HOST_VERSIONS, FIXTURE_PROFILE, fixtureSnapshot, REFERENCE_ROOT, session as fixtureSession } from "./fixtures.ts";
 import { configuredControls, routingRead, startingControls } from "./options.ts";
 import { GatewayError } from "./errors.ts";
+import { fakeExternal } from "./external.ts";
 import { fakePanes } from "./panes.ts";
+import { fakeReviews } from "./reviews.ts";
 
 /**
  * A fake phone gateway that speaks the contract in docs/gateway-contract.md against generated fixtures.
@@ -98,6 +100,17 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     return found;
   };
   const attachments = fakeAttachments(sessionById);
+  /** The snapshot carries the review notes, the review runs and the external sessions, so each change to them is written back. */
+  const reviews = fakeReviews(sessionById, (sessionId, text, delivery) => {
+    const id = randomUUID();
+    updateSession(sessionId, (session) => ({ queue: [...session.queue, { id, text, attachments: [], delivery }], queueRevision: session.queueRevision + 1 }));
+    return id;
+  });
+  const external = fakeExternal(() => snapshot);
+  const publish = (event_type: string, payload: Record<string, unknown>) => {
+    snapshot = { ...snapshot, reviewNotes: reviews.notes(), reviewRuns: reviews.runs(), external: external.snapshot() };
+    emit(event_type, null, payload);
+  };
   const startSession = (title: string, change: Partial<Session>) => {
     const now = new Date().toISOString(), session = fixtureSession(randomUUID(), title, { createdAt: now, updatedAt: now, ...change });
     snapshot = { ...snapshot, sessions: [...snapshot.sessions, session] };
@@ -221,6 +234,36 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         snapshot = { ...snapshot, sessions: snapshot.sessions.map((entry) => entry.id === session.id ? { ...rest, revision: session.revision + 1, status: "running", turnId,
           messages: [...session.messages, note("Continuing the interrupted work.")] } : entry) };
         emit("session.interruption_recorded", session, { interruption: null, actor: "user" }); return {};
+      }
+      case "session.interruption.dismiss": {
+        if (!sessionById(command.sessionId).interruption) throw new GatewayError(409, "not_interrupted", "This chat has no interrupted work to dismiss.");
+        const { interruption: _, ...rest } = sessionById(command.sessionId);
+        snapshot = { ...snapshot, sessions: snapshot.sessions.map((entry) => entry.id === rest.id ? { ...rest, revision: rest.revision + 1 } as Session : entry) };
+        emit("session.interruption_recorded", sessionById(command.sessionId), { interruption: null, actor }); return {};
+      }
+      case "session.limit.continue_at_reset": {
+        const { interruption } = sessionById(command.sessionId), limit = interruption?.limit;
+        if (!interruption || !limit) throw new GatewayError(409, "limit_missing", "This chat is not waiting on a usage limit. Nothing was changed.");
+        const refusal = command.automatic ? limitResumeRefusal(limit) : null;
+        if (refusal) throw new GatewayError(409, "limit_not_resumable", refusal);
+        emit("session.interruption_recorded", updateSession(command.sessionId, () => ({ interruption: { ...interruption, limit: { ...limit, automatic: command.automatic } } })), { actor }); return {};
+      }
+      case "models.favorite.set": {
+        const { settings } = snapshot, starred = settings.values.favoriteModels ?? [];
+        expect(settings.revision, command.expectedRevision);
+        if (command.favorite && !snapshot.provider.models.some((model) => model.id === command.modelId)) throw new GatewayError(409, "model_favorite", "Star a model this profile offers now. An unknown model ID was not saved.");
+        if (command.favorite && starred.length >= MAX_FAVORITE_MODELS) throw new GatewayError(409, "model_favorite_limit", `A profile keeps up to ${MAX_FAVORITE_MODELS} starred models. Unstar one first.`);
+        const favoriteModels = command.favorite ? [...new Set([...starred, command.modelId])] : starred.filter((id) => id !== command.modelId);
+        snapshot = { ...snapshot, settings: { ...settings, revision: settings.revision + 1, values: { ...settings.values, favoriteModels } } };
+        emit("settings.updated", null, { actor }); return {};
+      }
+      case "review.note.add": case "review.note.resolve": case "review.notes.send": case "review.run.start": case "review.run.stop": {
+        const result = reviews.apply(command);
+        publish(`review.${command.type.includes("run") ? "run" : "note"}_changed`, { actor }); return result;
+      }
+      case "external.approval.respond": case "external.note.queue": case "external.note.withdraw": case "external.prompt.send": case "external.stop": {
+        const result = external.apply(command);
+        publish("external.session_observed", { actor }); return result;
       }
       case "attachment.image.add":
       case "attachment.upload.add":
@@ -350,6 +393,8 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         const terminalRead = url.pathname === "/phone/v1/terminal" || body?.type === "terminal.read" || body?.type === "activity.list" || body?.type === "activity.read";
         if (url.pathname === "/phone/v1/query") assertPhoneQuery(body as { type: string } & Record<string, unknown>);
         if (body?.type === "attachment.staged") return send(response, 200, attachments.staged(body));
+        if (body?.type === "review.notes" || body?.type === "session.review_diff" || body?.type === "review.run.preview") return send(response, 200, reviews.read(body as unknown as Parameters<typeof reviews.read>[0]));
+        if (typeof body?.type === "string" && body.type.startsWith("external.")) return send(response, 200, external.read(body as unknown as Parameters<typeof external.read>[0]));
         if (body?.type === "routing.options" || body?.type === "routing.modes") return send(response, 200, routingRead(snapshot, body as { type: string; sessionId?: unknown }));
         if (!terminalRead) return send(response, 200, panes.read(body as unknown as PlatformQuery));
         if (!settings.terminals) throw new GatewayError(403, "phone_terminals_off", "Phone terminals are off. Turn them on in Settings → Integrations → Phone.");
@@ -520,6 +565,40 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     interrupt: (sessionId: string, cause: SessionInterruption["cause"] = "shutdown") => {
       emit("session.interruption_recorded", updateSession(sessionId, (session) => ({ status: "stopped", turnId: null, pendingApproval: null,
         interruption: { cause, turnId: session.turnId, queuedItemIds: [], at: new Date().toISOString() } })), { actor: "service" });
+    },
+    /** Stops a session at its harness's usage limit, and tells the phone. A null `resumeAt` is a limit that cannot continue by itself. */
+    limitStop: (sessionId: string, limit: Partial<HarnessLimit> = {}) => {
+      const resetsAt = new Date(Date.now() + 2 * 3_600_000).toISOString();
+      emit("session.interruption_recorded", updateSession(sessionId, (session) => ({ status: "stopped", turnId: null, pendingApproval: null,
+        interruption: { cause: "limit", turnId: session.turnId, queuedItemIds: [], at: new Date().toISOString(), limit: { harness: "claude-agent", resetsAt, resumeAt: resetsAt, ...limit } as HarnessLimit } })), { actor: "service" });
+    },
+    /** Sets whether chats continue by themselves when a limit resets, as the setting on the computer does, and tells the phone. */
+    continueAfterLimit: (on: boolean) => {
+      const { settings } = snapshot;
+      snapshot = { ...snapshot, settings: { ...settings, revision: settings.revision + 1, values: { ...settings.values, interactions: { ...settings.values.interactions, continueAfterLimit: on } as typeof settings.values.interactions } } };
+      emit("settings.updated", null, {});
+    },
+    /** Offers one more model, like a provider or an agent harness that was turned on, and tells the phone. */
+    offerModel: (model: ModelInfo) => { snapshot = { ...snapshot, provider: { ...snapshot.provider, models: [...snapshot.provider.models, model] } }; emit("provider.updated", null, {}); },
+    /** Changes the settings on the computer without telling the phone, so the phone's next settings change is at an old revision. */
+    touchSettings: () => { snapshot = { ...snapshot, settings: { ...snapshot.settings, revision: snapshot.settings.revision + 1 } }; },
+    /** The review agent of the generated computer: `finish`, `chooseModel`, `changeInput` and `oversize`. Each tells the phone. */
+    reviews: {
+      finish: (sessionId: string) => { reviews.finish(sessionId); publish("review.run_finished", {}); },
+      chooseModel: (modelId: string | null) => reviews.chooseModel(modelId),
+      changeInput: () => reviews.changeInput(),
+      oversize: (over: boolean) => reviews.oversize(over),
+    },
+    /** Claude Code sessions started outside Moguri: `observe` lists two of them with the setting on and the hook installed. Each tells the phone. */
+    external: {
+      observe: () => {
+        const { settings } = snapshot;
+        snapshot = { ...snapshot, settings: { ...settings, revision: settings.revision + 1, values: { ...settings.values, externalSessions: { enabled: true } } } };
+        external.observe(); publish("external.session_observed", {});
+      },
+      expire: (requestId: string) => { external.expire(requestId); publish("external.approval_expired", {}); },
+      removeHook: () => { external.removeHook(); publish("external.hooks_recorded", {}); },
+      listen: (on: boolean) => external.listen(on),
     },
     /** Makes the project's cleanup script fail, so a deletion is refused and the session is kept. */
     failCleanup: (fails: boolean) => { cleanupFails = fails; },

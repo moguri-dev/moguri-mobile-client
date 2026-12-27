@@ -10,7 +10,7 @@ const at = "2026-01-02T09:10:00.000Z", url = (path: string) => `https://github.c
 const item = (kind: GithubItem["kind"], id: number, title: string, change: Partial<GithubItem> = {}): GithubItem =>
   ({ kind, id, title, body: "", state: "open", url: null, updatedAt: at, author: ACCOUNT, headSha: null, conclusion: null, ...change });
 const PATCH = ["@@ -1,4 +1,5 @@ export function widget()", " export function widget() {", "-  return \"sample\";", "+  const name = \"demo\";", "+  return name;", " }", " // end"].join("\n");
-const WORKING_DIFF = ["diff --git a/src/widgets/demo-widget.ts b/src/widgets/demo-widget.ts", "index 1111111..2222222 100644", "--- a/src/widgets/demo-widget.ts", "+++ b/src/widgets/demo-widget.ts", PATCH, ""].join("\n");
+export const WORKING_DIFF = ["diff --git a/src/widgets/demo-widget.ts b/src/widgets/demo-widget.ts", "index 1111111..2222222 100644", "--- a/src/widgets/demo-widget.ts", "+++ b/src/widgets/demo-widget.ts", PATCH, ""].join("\n");
 const FOLDER: Record<string, string[]> = { ".": ["docs/", "src/", "README.md"], src: ["src/widgets/"], "src/widgets": ["src/widgets/demo-widget.ts"], docs: [] };
 const TEXT: Record<string, string> = { "README.md": "# Sample project\n\nGenerated for tests.\n", "src/widgets/demo-widget.ts": "export function widget() {\n  const name = \"demo\";\n  return name;\n}\n" };
 
