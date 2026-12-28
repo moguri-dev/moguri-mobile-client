@@ -4,7 +4,7 @@ import { useAction } from "./hooks.ts";
 import { inboxEntries } from "./model.ts";
 import { SessionName } from "./SessionName.tsx";
 
-const reasons: Record<string, string> = { question: "Question", approval: "Approval", failed: "Error", "script-review": "Script review", "pr-ready": "Ready to merge" };
+const reasons: Record<string, string> = { question: "Question", approval: "Approval", failed: "Error", "script-review": "Script review", "pr-ready": "Ready to merge", "review-run": "Code review" };
 
 /** `quiet` leaves out the line that nothing needs the user, for when something else on the screen already does. */
 export function Inbox({ client, snapshot, onOpen, quiet = false }: { client: PhoneClient; snapshot: Snapshot; onOpen: (sessionId: string) => void; quiet?: boolean }) {
