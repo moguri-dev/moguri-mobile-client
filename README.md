@@ -4,7 +4,7 @@
 
 Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your phone. A small installable web app (PWA) for Android and iOS that talks to your own running Moguri through its scoped **phone gateway**, reached privately over [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve).
 
-> **Status: alpha.** The real phone gateway (pairing, device credentials, scope enforcement) shipped in moguri-dev/moguri-sdk#32; this client needs protocol 146 of the gateway (decisions D125 to D128, D130 and D131 in moguri-dev/moguri-sdk) and pins the `@moguri-dev/sdk` release named in `package.json`. Tests run against a fake gateway that implements the same contract. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
+> **Status: alpha.** The real phone gateway (pairing, device credentials, scope enforcement) shipped in moguri-dev/moguri-sdk#32; this client needs protocol 147 of the gateway (decisions D125 to D128 and D130 to D132 in moguri-dev/moguri-sdk) and pins the `@moguri-dev/sdk` release named in `package.json`. Tests run against a fake gateway that implements the same contract. Tracked in moguri-dev/moguri-mobile-client#3 and moguri-dev/moguri#131.
 
 ## What it does
 

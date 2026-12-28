@@ -35,7 +35,7 @@ export function inboxEntries(snapshot: Snapshot): InboxEntry[] {
   const sessions = new Map(snapshot.sessions.map((session) => [session.id, session]));
   return inboxAttention(snapshot.attention).map((attention) => {
     const session = attention.sessionId ? sessions.get(attention.sessionId) ?? null : null;
-    return { attention, session, project: session && sessionPlace(snapshot, session), title: session ? sessionTitle(session) : "Moguri" };
+    return { attention, session, project: session && sessionPlace(snapshot, session), title: session ? sessionTitle(session) : attention.review?.pullRequest ? `${attention.review.pullRequest.repository}#${attention.review.pullRequest.number}` : "Moguri" };
   });
 }
 
