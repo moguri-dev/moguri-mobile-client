@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { emptyExternalSnapshot, EXTERNAL_LIMITS, externalActionContext, externalSessionActions, type Command, type ExternalAction, type ExternalActivity, type ExternalApproval, type ExternalSession,
+import { emptyExternalSnapshot, EXTERNAL_LIMITS, externalActionContext, externalSessionActions, type Command, type ExternalAction, type ExternalActivity, type ExternalApproval, type ExternalChat, type ExternalChatTurn, type ExternalSession,
   type ExternalSessionResponse, type ExternalSnapshot, type ExternalStatus, type Snapshot } from "@moguri-dev/sdk";
 import { GatewayError } from "./errors.ts";
 
 type ExternalCommand = Extract<Command, { type: `external.${string}` }>;
-type ExternalQuery = { type: "external.status" } | { type: "external.activity"; id: string; limit?: number } | { type: "external.transcript"; id: string; limit?: number };
+type ExternalQuery = { type: "external.status" } | { type: "external.activity"; id: string; limit?: number } | { type: "external.chat"; id: string; before?: number; known?: string } |
+  { type: "external.git"; id: string } | { type: "external.files"; id: string; path: string } | { type: "external.file"; id: string; path: string };
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 0, 2, 10, minutes)).toISOString();
 const external = (id: string, change: Partial<ExternalSession>): ExternalSession => ({
@@ -14,7 +15,19 @@ const external = (id: string, change: Partial<ExternalSession>): ExternalSession
 });
 export const EXTERNAL_TERMINAL = "external-terminal", EXTERNAL_BACKGROUND = "external-background", EXTERNAL_REQUEST = "external-request-1";
 
-/** Claude Code sessions the generated computer watches without owning them (protocol 143). Nothing here starts or reaches Claude Code. */
+const turn = (id: string, minutes: number, text: string, parts: ExternalChatTurn["parts"]): ExternalChatTurn => ({ id, prompt: { text, images: 0, at: at(minutes), automatic: false }, parts, models: ["claude-generated-1"],
+  usage: { inputTokens: 260, outputTokens: 10, cacheReadTokens: 200, cacheWriteTokens: 40, calls: 2 }, startedAt: at(minutes), finishedAt: at(minutes + 1) });
+/** Claude Code's transcript in two pages: the latest turn, and the one before it. */
+const LATEST = turn("turn-2", 3, "Generated prompt: run the widget tests.", [
+  { kind: "thought", id: "thought-1", text: "Generated thought.", at: at(3) },
+  { kind: "tool", id: "tool-1", name: "Read", activity: "read-file", label: "Read file", subject: "src/widgets/demo-widget.ts", status: "completed", arguments: "{}", result: "export const generated = true;", clipped: false, startedAt: at(3), finishedAt: at(3) },
+  { kind: "text", id: "text-2", text: "The widget is **renamed**.\n\n- one\n- two", at: at(4) }]);
+const FIRST = turn("turn-1", 1, "Generated prompt: tidy the sample widget.", [{ kind: "text", id: "text-1", text: "Generated reply: I will rename the widget and run the tests.", at: at(2) }]);
+const chatPage = (version: string, before?: number): ExternalChat => ({ version, turns: [before ? FIRST : LATEST], nextBefore: before ? null : 1, branch: "feat/generated", contextTokens: 130, pullRequests: [],
+  tasks: before ? null : [{ text: "Rename the widget", status: "done" }, { text: "Run the tests", status: "in_progress" }] });
+const FILE = "export const generated = true;\n";
+
+/** Claude Code sessions the generated computer watches without owning them (protocols 143 and 148). Nothing here starts or reaches Claude Code. */
 export function fakeExternal(snapshot: () => Snapshot) {
   let state: ExternalSnapshot = emptyExternalSnapshot(), listening = true;
   const activity = new Map<string, ExternalActivity[]>();
@@ -45,9 +58,13 @@ export function fakeExternal(snapshot: () => Snapshot) {
       if (query.type === "external.status") return { type: query.type, status: status() };
       const target = session(query.id);
       if (query.type === "external.activity") return { type: query.type, activity: (activity.get(target.id) ?? []).slice(-(query.limit ?? EXTERNAL_LIMITS.activity)) };
+      if (query.type === "external.git") return { type: query.type, branch: "feat/generated", repository: "sample-org/sample-project", status: " M src/widgets/demo-widget.ts",
+        diff: "diff --git a/src/widgets/demo-widget.ts b/src/widgets/demo-widget.ts\n--- a/src/widgets/demo-widget.ts\n+++ b/src/widgets/demo-widget.ts\n@@ -1 +1 @@\n-export const generated = false;\n+export const generated = true;\n" };
+      if (query.type === "external.files") return { type: query.type, path: query.path, entries: ["src/", "README.md"] };
+      if (query.type === "external.file") return { type: query.type, path: query.path, text: FILE, digest: "4".repeat(64), bytes: FILE.length };
       available(target, "transcript");
-      return { type: query.type, truncated: false, entries: [{ role: "user", text: "Generated prompt: tidy the sample widget.", at: at(1) },
-        { role: "assistant", text: "Generated reply: I will rename the widget and run the tests.", at: at(2) }] };
+      const version = String(target.revision);
+      return { type: query.type, chat: query.known === version ? null : chatPage(version, query.before) };
     },
     apply: (command: ExternalCommand): { id?: string } => {
       switch (command.type) {
@@ -112,6 +129,8 @@ export function fakeExternal(snapshot: () => Snapshot) {
     expire: (requestId: string) => {
       state = { ...state, approvals: state.approvals.map((entry) => entry.id === requestId && entry.status === "waiting" ? { ...entry, status: "expired", expiry: "timeout", closedAt: now() } : entry) };
     },
+    /** Claude Code finished its turn in this session. */
+    idle: (id: string) => { patch(id, () => ({ state: "idle", waitingFor: null })); },
     /** The user removed Moguri's hook from Claude Code. */
     removeHook: () => { state = { ...state, hooks: state.hooks && { ...state.hooks, installed: false } }; },
     listen: (on: boolean) => { listening = on; },

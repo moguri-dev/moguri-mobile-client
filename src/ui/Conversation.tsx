@@ -10,10 +10,10 @@ const MAX_OUTPUT = 4000;
 
 /**
  * The recent messages, with a button for earlier ones. `anchors` names the prompts a reader can jump to, by message ID, and `reveal` is a
- * message that has to be shown however early it is.
+ * message that has to be shown however early it is. `earlier` reads messages from before the first one, when the computer has more.
  */
-export function Conversation({ snapshot, session, anchors, reveal = null }: {
-  snapshot: Pick<Snapshot, "provider" | "routings">; session: Pick<Session, "id" | "turnId" | "messages">; anchors?: ReadonlyMap<string, string>; reveal?: string | null;
+export function Conversation({ snapshot, session, anchors, reveal = null, earlier = null }: {
+  snapshot: Pick<Snapshot, "provider" | "routings">; session: Pick<Session, "id" | "turnId" | "messages">; anchors?: ReadonlyMap<string, string>; reveal?: string | null; earlier?: { busy: boolean; read: () => void } | null;
 }) {
   const [limit, setLimit] = useState(PAGE);
   const items = conversationItems(session.messages, kupoDecisions(snapshot, session));
@@ -21,7 +21,7 @@ export function Conversation({ snapshot, session, anchors, reveal = null }: {
   const shown = Math.max(limit, revealed < 0 ? 0 : items.length - revealed);
   return (
     <>
-      {items.length > shown && <button className="link" onClick={() => setLimit(shown + PAGE)}>Show earlier messages</button>}
+      {(items.length > shown || earlier) && <button className="link" disabled={earlier?.busy} onClick={() => { setLimit(shown + PAGE); if (items.length <= shown) earlier?.read(); }}>Show earlier messages</button>}
       <ol className="messages" aria-label="Conversation">
         {items.slice(-shown).map((item) => {
           if (item.kind === "tools") return <ToolSteps key={item.id} steps={item.steps} />;

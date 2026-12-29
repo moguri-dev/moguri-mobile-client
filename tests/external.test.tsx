@@ -1,12 +1,13 @@
 import { ClientError, type Command, type ExternalSnapshot, type Snapshot } from "@moguri-dev/sdk";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EXTERNAL_BACKGROUND, EXTERNAL_REQUEST, EXTERNAL_TERMINAL, fakeExternal } from "../scripts/fake-gateway/external.ts";
 import { fixtureSnapshot } from "../scripts/fake-gateway/fixtures.ts";
 import type { PhoneClient } from "../src/gateway/client.ts";
 import { externalFromHash, sessionFromHash } from "../src/gateway/push.ts";
-import { ExternalList, ExternalRequests, ExternalScreen, hasExternal } from "../src/ui/External.tsx";
+import { ExternalList, ExternalRequests, ExternalScreen } from "../src/ui/External.tsx";
+import { NO_FILTERS } from "../src/ui/model.ts";
 
 /** The fixture profile with the fake gateway's two generated external sessions. */
 function observed(change: (external: ExternalSnapshot) => void = () => {}): { snapshot: Snapshot; fake: ReturnType<typeof fakeExternal> } {
@@ -29,22 +30,14 @@ function stubClient(fake: ReturnType<typeof fakeExternal>, listener: "listening"
 }
 function show(id: string, options: { change?: (external: ExternalSnapshot) => void; listener?: "listening" | "failed" } = {}) {
   const { snapshot, fake } = observed(options.change), client = stubClient(fake, options.listener), onBack = vi.fn();
-  render(<ExternalScreen client={client as unknown as PhoneClient} snapshot={snapshot} session={snapshot.external!.sessions.find((entry) => entry.id === id)!} onBack={onBack} />);
+  render(<ExternalScreen client={client as unknown as PhoneClient} origin="https://phone.test" deviceId="device-1" snapshot={snapshot} session={snapshot.external!.sessions.find((entry) => entry.id === id)!} onBack={onBack} />);
   return { client, snapshot, onBack };
 }
-const steer = () => within(screen.getByRole("region", { name: "Steer this session" }));
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+const steer = () => within(screen.getByRole("region", { name: "Message to Claude Code" }));
+beforeEach(() => { vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} }); });
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("the external sessions list", () => {
-  it("shows on the home screen only when the setting is on or a session is known", () => {
-    const off = fixtureSnapshot();
-    expect(hasExternal(off)).toBe(false);
-    Object.assign(off.settings.values, { externalSessions: { enabled: true } });
-    expect(hasExternal(off)).toBe(true);
-    const { snapshot } = observed();
-    Object.assign(snapshot.settings.values, { externalSessions: { enabled: false } });
-    expect(hasExternal(snapshot)).toBe(true);
-  });
   it("lists each session with its folder, name and state, the one that waits marked, and opens it", async () => {
     const { snapshot } = observed(), onOpen = vi.fn();
     render(<ExternalList snapshot={snapshot} onOpen={onOpen} />);
@@ -52,23 +45,31 @@ describe("the external sessions list", () => {
     expect(rows.map((row) => row.querySelector(".title")?.textContent)).toEqual(["workspace/sample-project Generated widget tidy-up", "workspace/garden-notes bg-12"]);
     expect(rows[0]!.querySelector(".status")?.textContent).toBe("1 to answer");
     expect(rows[1]!.querySelector(".status")?.textContent).toMatch(/^Working/);
-    expect(screen.getByText(/no budget, cap or Moguri approval rule applies to them/)).toBeTruthy();
+    expect(rows.every((row) => row.querySelector('[data-provider-logo="claude"]'))).toBe(true);
     await userEvent.click(rows[1]!);
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(EXTERNAL_BACKGROUND);
   });
   it("says when the hook is missing, when the computer cannot list sessions, and when the feature is off", () => {
     const { snapshot } = observed((external) => { external.hooks = external.hooks && { ...external.hooks, installed: false }; external.watch = { status: "failing", diagnostic: "The generated claude command was not found.", at: "2026-01-02T10:00:00.000Z" }; });
-    Object.assign(snapshot.settings.values, { externalSessions: { enabled: false } });
     render(<ExternalList snapshot={snapshot} onOpen={() => {}} />);
     expect(screen.getByText(/Moguri's hook is not installed in Claude Code.*Install it in Moguri on your computer\./)).toBeTruthy();
     expect(screen.getByText("Your computer cannot list Claude Code sessions right now: The generated claude command was not found.")).toBeTruthy();
+    cleanup();
+    Object.assign(snapshot.settings.values, { externalSessions: { enabled: false } });
+    render(<ExternalList snapshot={snapshot} onOpen={() => {}} />);
     expect(screen.getByText("External sessions are turned off on your computer, so this list no longer changes.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /install/i })).toBeNull();
   });
-  it("says so when nothing runs outside Moguri", () => {
+  it("takes no room when nothing runs outside Moguri", () => {
     const { snapshot } = observed((external) => { external.sessions = []; external.approvals = []; });
-    render(<ExternalList snapshot={snapshot} onOpen={() => {}} />);
-    expect(screen.getByText("No Claude Code session is running outside Moguri.")).toBeTruthy();
+    expect(render(<ExternalList snapshot={snapshot} onOpen={() => {}} />).container.textContent).toBe("");
+  });
+  it("follows the session list's search, project and archive choices", () => {
+    const { snapshot } = observed();
+    const titles = (filters: Partial<typeof NO_FILTERS>) => { cleanup(); render(<ExternalList snapshot={snapshot} filters={{ ...NO_FILTERS, ...filters }} onOpen={() => {}} />); return screen.queryAllByRole("button").map((row) => row.querySelector(".title")?.textContent); };
+    expect(titles({ query: "GARDEN" })).toEqual(["workspace/garden-notes bg-12"]);
+    expect(titles({ project: "project-sample" })).toEqual(["workspace/sample-project Generated widget tidy-up"]);
+    expect(titles({ archived: true })).toEqual([]);
   });
   it("puts a waiting permission request in the Inbox, and nothing once it is answered", async () => {
     const { snapshot } = observed(), onOpen = vi.fn();
@@ -88,24 +89,49 @@ describe("the external sessions list", () => {
 });
 
 describe("an external session", () => {
-  it("shows what it is, where it runs and what it did, and goes back", async () => {
+  it("reads as a normal chat: Markdown, tool steps, earlier messages, and goes back", async () => {
     const { client, onBack } = show(EXTERNAL_TERMINAL);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("workspace/sample-project Generated widget tidy-up");
-    expect(screen.getByText("/Users/sample/workspace/sample-project")).toBeTruthy();
-    const activity = within(screen.getByRole("region", { name: "Activity" }));
-    await waitFor(() => expect(activity.getAllByRole("listitem")).toHaveLength(3));
-    expect(activity.getAllByRole("listitem").map((item) => item.querySelector("strong")?.textContent)).toEqual(["Prompt", "Edit", "Permission asked"]);
-    expect(client.query).toHaveBeenCalledWith({ type: "external.activity", id: EXTERNAL_TERMINAL, limit: 50 }, expect.anything());
+    const conversation = await screen.findByRole("list", { name: "Conversation" });
+    expect((await within(conversation).findByText("renamed")).tagName).toBe("STRONG");
+    expect(within(conversation).queryByText("Generated thought.")).toBeNull();
+    await userEvent.click(within(conversation).getByText("1 step"));
+    expect(await within(conversation).findByText("src/widgets/demo-widget.ts")).toBeTruthy();
+    expect(within(conversation).getByText("export const generated = true;")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+    expect(await screen.findByText("Generated prompt: tidy the sample widget.")).toBeTruthy();
+    expect(client.query).toHaveBeenCalledWith({ type: "external.chat", id: EXTERNAL_TERMINAL, before: 1 });
+    expect(screen.queryByRole("button", { name: "Show earlier messages" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Turns" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Back to list" }));
     expect(onBack).toHaveBeenCalledOnce();
   });
-  it("reads the transcript only when asked for it, as plain text", async () => {
-    const { client } = show(EXTERNAL_TERMINAL);
-    expect(client.query).not.toHaveBeenCalledWith(expect.objectContaining({ type: "external.transcript" }), expect.anything());
-    await userEvent.click(screen.getByRole("tab", { name: "Transcript" }));
-    const entries = within(await screen.findByRole("list", { name: "Transcript entries" })).getAllByRole("listitem");
-    expect(entries.map((entry) => entry.textContent)).toEqual(["Generated prompt: tidy the sample widget.", "Generated reply: I will rename the widget and run the tests."]);
-    expect(screen.getByText("The whole transcript.")).toBeTruthy();
+  it("fills the panes of a normal chat from its folder and transcript", async () => {
+    show(EXTERNAL_TERMINAL);
+    await screen.findByText("renamed");
+    await userEvent.click(screen.getByRole("tab", { name: "Code change" }));
+    expect(await screen.findByText("feat/generated")).toBeTruthy();
+    await userEvent.click(screen.getByRole("tab", { name: "Files" }));
+    await userEvent.click(await screen.findByRole("button", { name: "README.md" }));
+    expect((await screen.findByLabelText("File README.md")).textContent).toContain("generated = true");
+    await userEvent.click(screen.getByRole("tab", { name: "Plan" }));
+    expect(screen.getByText("1 of 2 done")).toBeTruthy();
+    await userEvent.click(screen.getByRole("tab", { name: "Insights" }));
+    expect(screen.getByText("/Users/sample/workspace/sample-project")).toBeTruthy();
+    expect(screen.getByText("claude-generated-1")).toBeTruthy();
+    const activity = within(screen.getByRole("region", { name: "Activity" }));
+    await waitFor(() => expect(activity.getAllByRole("listitem").map((item) => item.querySelector("strong")?.textContent)).toEqual(["Prompt", "Edit", "Permission asked"]));
+  });
+  it("says why the transcript cannot be read and tries again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { snapshot, fake } = observed(), client = stubClient(fake), read = client.query.getMockImplementation()!;
+    let broken = true;
+    client.query.mockImplementation(async (query) => { if (broken && query.type === "external.chat") throw new Error("The generated transcript is gone."); return read(query); });
+    render(<ExternalScreen client={client as unknown as PhoneClient} origin="https://phone.test" deviceId="device-1" snapshot={snapshot} session={snapshot.external!.sessions[0]!} onBack={() => {}} />);
+    expect((await screen.findByRole("alert")).textContent).toContain("The generated transcript is gone.");
+    broken = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("renamed")).toBeTruthy();
   });
   it("allows or denies the one waiting request, and says how long Claude Code waits", async () => {
     const { client } = show(EXTERNAL_TERMINAL);
@@ -125,30 +151,30 @@ describe("an external session", () => {
     await userEvent.click(screen.getByRole("button", { name: "Allow once" }));
     expect(within(screen.getByRole("region", { name: "Permission request" })).getByRole("alert").textContent).toBe("That request expired. Claude Code asked in its own terminal.");
   });
-  it("lists answered requests with how they ended", () => {
+  it("lists answered requests with how they ended", async () => {
     show(EXTERNAL_TERMINAL, { change: (external) => { external.approvals[0] = { ...external.approvals[0]!, status: "expired", expiry: "timeout", closedAt: "2026-01-02T10:00:00.000Z" }; } });
     expect(screen.queryByRole("region", { name: "Permission request" })).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "Insights" }));
     expect(within(screen.getByRole("list", { name: "Answered requests" })).getByRole("listitem").textContent).toMatch(/^Bash: .+/);
   });
-  it("queues a note for a terminal session, and cannot prompt or stop it, with the reason", async () => {
+  it("queues a note for a terminal session, and offers no stop", async () => {
     const { client } = show(EXTERNAL_TERMINAL);
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
-    await userEvent.type(steer().getByRole("textbox", { name: "Note" }), "Generated note: skip the slow test.");
-    await userEvent.click(steer().getByRole("button", { name: "Queue the note" }));
+    await userEvent.type(steer().getByRole("textbox"), "Generated note: skip the slow test.");
+    await userEvent.click(steer().getByRole("button", { name: "Queue note" }));
     expect(client.command).toHaveBeenCalledExactlyOnceWith({ type: "external.note.queue", id: EXTERNAL_TERMINAL, text: "Generated note: skip the slow test." });
-    expect((steer().getByRole("textbox", { name: "Note" }) as HTMLTextAreaElement).value).toBe("");
-    await userEvent.click(steer().getByRole("tab", { name: "Prompt" }));
-    expect((steer().getByRole("textbox", { name: "Prompt" }) as HTMLTextAreaElement).disabled).toBe(true);
-    expect(steer().getByText(/Queue a note instead/)).toBeTruthy();
+    expect((steer().getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
   });
-  it("prompts and stops a background session", async () => {
-    const { client } = show(EXTERNAL_BACKGROUND);
-    await userEvent.click(steer().getByRole("tab", { name: "Prompt" }));
-    await userEvent.type(steer().getByRole("textbox", { name: "Prompt" }), "Generated prompt: also weed bed two.");
-    await userEvent.click(steer().getByRole("button", { name: "Send the prompt" }));
+  it("prompts an idle background session, notes a working one, and stops it", async () => {
+    const { client } = show(EXTERNAL_BACKGROUND, { change: (external) => { external.sessions[1]!.state = "idle"; } });
+    await userEvent.type(steer().getByRole("textbox"), "Generated prompt: also weed bed two.");
+    await userEvent.click(steer().getByRole("button", { name: "Send prompt" }));
     expect(client.command).toHaveBeenLastCalledWith({ type: "external.prompt.send", id: EXTERNAL_BACKGROUND, text: "Generated prompt: also weed bed two." });
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(client.command).toHaveBeenLastCalledWith({ type: "external.stop", id: EXTERNAL_BACKGROUND });
+    cleanup();
+    show(EXTERNAL_BACKGROUND);
+    expect(steer().getByRole("button", { name: "Queue note" })).toBeTruthy();
   });
   it("withdraws a waiting note", async () => {
     const { client } = show(EXTERNAL_TERMINAL, { change: (external) => { external.sessions[0]!.notes = [{ id: "note-1", externalSessionId: EXTERNAL_TERMINAL, text: "Generated note: skip the slow test.", queuedAt: "2026-01-02T10:00:00.000Z" }]; } });
@@ -159,24 +185,25 @@ describe("an external session", () => {
   });
   it("refuses a note longer than the bound before sending it", async () => {
     const { client } = show(EXTERNAL_TERMINAL);
-    await userEvent.click(steer().getByRole("textbox", { name: "Note" }));
+    await userEvent.click(steer().getByRole("textbox"));
     await userEvent.paste("n".repeat(8 * 1024 + 1));
     expect(steer().getByRole("alert").textContent).toBe("That is longer than 8 KiB. Shorten it.");
-    expect((steer().getByRole("button", { name: "Queue the note" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((steer().getByRole("button", { name: "Queue note" }) as HTMLButtonElement).disabled).toBe(true);
     expect(client.command).not.toHaveBeenCalled();
   });
   it("cannot answer or note without the hook or while the listener is down, and says which", async () => {
     show(EXTERNAL_TERMINAL, { change: (external) => { external.hooks = external.hooks && { ...external.hooks, installed: false }; } });
     expect((screen.getByRole("button", { name: "Allow once" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((steer().getByRole("textbox", { name: "Note" }) as HTMLTextAreaElement).disabled).toBe(true);
+    expect((steer().getByRole("textbox") as HTMLTextAreaElement).disabled).toBe(true);
     expect(steer().getByText(/Install it first/)).toBeTruthy();
     cleanup();
     show(EXTERNAL_TERMINAL, { listener: "failed" });
     await waitFor(() => expect((screen.getByRole("button", { name: "Allow once" }) as HTMLButtonElement).disabled).toBe(true));
   });
-  it("lists what was sent to it and never offers to take it over or install the hook", () => {
+  it("lists what was sent to it and never offers to take it over or install the hook", async () => {
     show(EXTERNAL_BACKGROUND, { change: (external) => { external.actions = [{ id: "action-1", kind: "prompt", externalSessionId: EXTERNAL_BACKGROUND, preview: "Generated prompt", status: "unconfirmed", exitCode: null, copied: false,
       diagnostic: "Moguri stopped before Claude Code answered.", startedAt: "2026-01-02T10:00:00.000Z", endedAt: null }]; } });
+    await userEvent.click(screen.getByRole("tab", { name: "Insights" }));
     expect(within(screen.getByRole("list", { name: "Sent to this session" })).getByRole("listitem").textContent).toMatch(/^Prompt at .+: outcome unknown \(Moguri stopped before Claude Code answered\.\)$/);
     expect(screen.queryByRole("button", { name: /take over|adopt|install|refresh/i })).toBeNull();
   });

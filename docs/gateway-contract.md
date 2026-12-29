@@ -113,7 +113,7 @@ Everything else is refused, including settings, the settings file, permissions, 
 | `routing.options`, `routing.modes` | What Kupo can use in one session: its context windows, and which routings are ready. Only asked while the options of a session that selected Kupo are open. |
 | `review.notes`, `session.review_diff`, `review.run.preview` | The **Review** pane: the notes put back on their lines, the session's change against its base, and what a review would send and cost |
 | `review.notes`, `review.diff`, `review.run.preview` with `projectId` and `pullRequest` | The same for a pull request without a chat: its state, notes and runs, its diff with every file's size, and the preview |
-| `external.status`, `external.activity`, `external.transcript` | An external session's screen: whether the hook listener answers, what the session did, and the end of its transcript. `external.hooks.preview` is refused. |
+| `external.status`, `external.activity`, `external.chat`, `external.git`, `external.files`, `external.file` | An external session's chat and panes: whether the hook listener answers, what the session did, its transcript in pages, and its folder's changes and files. `external.hooks.preview` is refused. |
 | `attachment.staged` | The attachments one capture produced (`captureId` is the `id` an add command returned), before they are kept in the draft or the queued prompt |
 
 ## What the client reads from the snapshot
@@ -131,7 +131,7 @@ Besides sessions, questions and attention, the client reads these fields. All bu
 | `provider.models[].ultracode` and `sessions[].controls.ultracode` | Whether a session's options offer **Ultracode**, and whether it is on |
 | `harnessAccounts`, `planUsageAccounts` (with `source`, `checkedAt`, `readBy`) and `sessions[].agentSession` | **Accounts** under Settings (SDK `accountUsageRows`) and the alternatives of a limit-stopped chat (SDK `limitAlternatives`) |
 | `reviewNotes`, `reviewRuns` | The notes and the review agent's runs in the **Review** pane, and those of a pull request without a chat (`sessionId: null` with a `projectId`) |
-| `external` (`sessions`, `approvals`, `actions`, `hooks`, `watch`) and `settings.values.externalSessions.enabled` | The **External** tab, an external session's screen and the permission requests in the Inbox |
+| `external` (`sessions`, `approvals`, `actions`, `hooks`, `watch`) and `settings.values.externalSessions.enabled` | The **External sessions** group of the session list, an external session's chat and the permission requests in the Inbox |
 | `policy.allowedEnvs` and `capabilities` | The Envs offered under **Runs on**; one that is not ready is listed with its reason and cannot be chosen |
 | `settings.values.kupo.workflow` | Whether Kupo's routing can be chosen at all (only while it is `auto`) |
 | `settings.values.kupo.decisionModelId` | The model that decides how Kupo routes, shown read-only in the session options and under Insights; absent or `null` reads **Automatic**. A phone cannot change it, and the gateway refuses the `routing.decision-models` query and `/kupo decision MODEL_ID`. |
@@ -242,19 +242,19 @@ Decision D131. [`src/ui/panes/PullRequestReview.tsx`](../src/ui/panes/PullReques
 - **Older computers.** Below protocol 146 the client offers no review here and says that the computer needs a newer Moguri.
 - **Finding the pull request.** Every `github.*` read needs a session (`scope.sessionId`), so a project without any session has no list of pull requests on the phone.
 
-## External sessions (protocol 143)
+## External sessions (protocols 143 and 148)
 
-Decision D127. Claude Code sessions started outside Moguri are in `snapshot.external`; the **External** tab shows while `externalSessions.enabled` is on or a session is known. [`src/ui/External.tsx`](../src/ui/External.tsx) asks the SDK's `externalSessionActions` (with `phone: true`) what can be done with a session, and shows its reason for what cannot.
+Decisions D127 and D136. Claude Code sessions started outside Moguri are in `snapshot.external`; the **Sessions** tab lists them as a group above the Moguri sessions, following its search and project filter. [`src/ui/External.tsx`](../src/ui/External.tsx) asks the SDK's `externalSessionActions` (with `phone: true`) what can be done with a session, and shows its reason for what cannot.
 
 | Action | Command | Notes |
 | --- | --- | --- |
 | Allow or deny a tool call | `external.approval.respond` with `requestId`, `allow` | Answers that one call. Claude Code waits for a bounded time and then asks in its own terminal; the service then answers `external_approval_expired`. Waiting requests are also listed in the Inbox and counted on its tab. |
 | Queue a note | `external.note.queue` with `id`, `text` | Needs Moguri's hook in Claude Code. Read at the session's next stop or prompt. At most 8 KiB, checked before sending. |
 | Withdraw a note | `external.note.withdraw` with `noteId` | Only while it waits. |
-| Send a prompt | `external.prompt.send` with `id`, `text` | Background sessions only. Sent once, never repeated. |
+| Send a prompt | `external.prompt.send` with `id`, `text` | Background sessions only, and only while idle when a note can be left instead. Sent once, never repeated. |
 | Stop | `external.stop` with `id` | Background sessions only. |
 
-`external.activity` is read again every 5 seconds while the session works or waits; `external.transcript` is read only when the **Transcript** tab is opened and is never kept. A notification about an external session carries `externalSessionId` and no `sessionId`; tapping it opens `#external=<id>`.
+A session opens as a normal chat. The SDK's `ExternalChatFeed` reads `external.chat` every 3 seconds while the chat is on screen, sending the version it already has, so an unchanged transcript is not sent again; earlier pages are read when asked for, and nothing is kept once the chat closes. Thoughts are left out, as in every chat on the phone. **Code change**, **Files**, **Plan** and **Insights** come from `external.git`, `external.files`, `external.file` and the transcript; `external.activity` is read again every 5 seconds while **Insights** is open and the session works or waits. A notification about an external session carries `externalSessionId` and no `sessionId`; tapping it opens `#external=<id>`.
 
 Installing or removing the hook (`external.hooks.*`), `external.refresh` and `external.adopt` are refused by the gateway and have no control in the app.
 

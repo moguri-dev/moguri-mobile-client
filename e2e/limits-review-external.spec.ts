@@ -230,10 +230,12 @@ test("picks the files of a large pull request from a fork, and says why no chat 
   await expect(page.getByRole("button", { name: /^Send/ })).toHaveCount(0);
 });
 
-test("shows no External tab until the computer watches external sessions", async ({ page }) => {
-  await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox (2)", "Sessions"]);
+test("groups external sessions in the session list once the computer watches them", async ({ page }) => {
+  await page.getByRole("tab", { name: "Sessions" }).click();
+  await expect(page.getByRole("heading", { name: "External sessions" })).toHaveCount(0);
   gateway.external.observe();
-  await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox (3)", "Sessions", "External"]);
+  await expect(page.getByRole("heading", { name: "External sessions" })).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox (3)", "Sessions"]);
 });
 
 test("answers an external session's permission request from the Inbox", async ({ page }) => {
@@ -246,14 +248,15 @@ test("answers an external session's permission request from the Inbox", async ({
   await request.getByRole("button", { name: "Allow once" }).click();
   await expect(request).toHaveCount(0);
   expect(sent("external.approval.respond")).toEqual([{ type: "external.approval.respond", requestId: EXTERNAL_REQUEST, allow: true }]);
+  await page.getByRole("tab", { name: "Insights" }).click();
   await expect(page.getByRole("list", { name: "Answered requests" }).getByRole("listitem")).toHaveCount(1);
   await page.getByRole("button", { name: "Back to list" }).click();
-  await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox (2)", "Sessions", "External"]);
+  await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox (2)", "Sessions"]);
 });
 
 test("lists external sessions, reads one, and queues and withdraws a note", async ({ page }) => {
   gateway.external.observe();
-  await page.getByRole("tab", { name: "External" }).click();
+  await page.getByRole("tab", { name: "Sessions" }).click();
   const rows = page.getByRole("list", { name: "External sessions" }).getByRole("button");
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText("Generated widget tidy-up");
@@ -261,16 +264,13 @@ test("lists external sessions, reads one, and queues and withdraws a note", asyn
   await expectTouchTargets(rows);
   await shot(page, "external-list");
   await rows.first().click();
-  await expect(page.getByRole("region", { name: "Activity" }).getByRole("listitem")).toHaveCount(3);
-  await page.getByRole("tab", { name: "Transcript" }).click();
-  await expect(page.getByRole("list", { name: "Transcript entries" }).getByRole("listitem")).toHaveCount(2);
-  const steer = page.getByRole("region", { name: "Steer this session" });
+  await expect(page.getByRole("list", { name: "Conversation" }).getByText("The widget is renamed.")).toBeVisible();
+  await page.getByRole("button", { name: "Show earlier messages" }).click();
+  await expect(page.getByText("Generated prompt: tidy the sample widget.")).toBeAttached();
+  const steer = page.getByRole("region", { name: "Message to Claude Code" });
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
-  await steer.getByRole("tab", { name: "Prompt" }).click();
-  await expect(steer.getByRole("textbox", { name: "Prompt" })).toBeDisabled();
-  await steer.getByRole("tab", { name: "Note" }).click();
-  await steer.getByRole("textbox", { name: "Note" }).fill("Generated note: skip the slow test.");
-  await steer.getByRole("button", { name: "Queue the note" }).click();
+  await steer.getByRole("textbox").fill("Generated note: skip the slow test.");
+  await steer.getByRole("button", { name: "Queue note" }).click();
   const waiting = page.getByRole("region", { name: "Waiting notes" });
   await expect(waiting.getByText("Generated note: skip the slow test.")).toBeVisible();
   await shot(page, "external-session");
@@ -281,12 +281,13 @@ test("lists external sessions, reads one, and queues and withdraws a note", asyn
 
 test("prompts and stops a background external session", async ({ page }) => {
   gateway.external.observe();
-  await page.getByRole("tab", { name: "External" }).click();
+  gateway.external.idle(EXTERNAL_BACKGROUND);
+  await page.getByRole("tab", { name: "Sessions" }).click();
   await page.getByRole("list", { name: "External sessions" }).getByRole("button").nth(1).click();
-  const steer = page.getByRole("region", { name: "Steer this session" });
-  await steer.getByRole("tab", { name: "Prompt" }).click();
-  await steer.getByRole("textbox", { name: "Prompt" }).fill("Generated prompt: also weed bed two.");
-  await steer.getByRole("button", { name: "Send the prompt" }).click();
+  const steer = page.getByRole("region", { name: "Message to Claude Code" });
+  await steer.getByRole("textbox").fill("Generated prompt: also weed bed two.");
+  await steer.getByRole("button", { name: "Send prompt" }).click();
+  await page.getByRole("tab", { name: "Insights" }).click();
   await expect(page.getByRole("list", { name: "Sent to this session" }).getByRole("listitem")).toContainText(["Prompt"]);
   expect(sent("external.prompt.send")).toEqual([{ type: "external.prompt.send", id: EXTERNAL_BACKGROUND, text: "Generated prompt: also weed bed two." }]);
   await page.getByRole("button", { name: "Stop", exact: true }).click();
@@ -296,7 +297,7 @@ test("prompts and stops a background external session", async ({ page }) => {
 
 test("opens an external session from a tapped notification", async ({ page }) => {
   gateway.external.observe();
-  await expect(page.getByRole("tab", { name: "External" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Inbox (3)" })).toBeVisible();
   await page.evaluate((id) => { location.hash = `#external=${id}`; }, EXTERNAL_TERMINAL);
   await expect(page.getByRole("region", { name: "Permission request" })).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");
