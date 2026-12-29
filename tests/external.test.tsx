@@ -6,8 +6,7 @@ import { EXTERNAL_BACKGROUND, EXTERNAL_REQUEST, EXTERNAL_TERMINAL, fakeExternal 
 import { fixtureSnapshot } from "../scripts/fake-gateway/fixtures.ts";
 import type { PhoneClient } from "../src/gateway/client.ts";
 import { externalFromHash, sessionFromHash } from "../src/gateway/push.ts";
-import { ExternalList, ExternalRequests, ExternalScreen } from "../src/ui/External.tsx";
-import { NO_FILTERS } from "../src/ui/model.ts";
+import { ExternalList, ExternalRequests, ExternalScreen, hasExternal } from "../src/ui/External.tsx";
 
 /** The fixture profile with the fake gateway's two generated external sessions. */
 function observed(change: (external: ExternalSnapshot) => void = () => {}): { snapshot: Snapshot; fake: ReturnType<typeof fakeExternal> } {
@@ -38,6 +37,15 @@ beforeEach(() => { vi.stubGlobal("ResizeObserver", class { observe() {} disconne
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("the external sessions list", () => {
+  it("shows on the home screen only when the setting is on or a session is known", () => {
+    const off = fixtureSnapshot();
+    expect(hasExternal(off)).toBe(false);
+    Object.assign(off.settings.values, { externalSessions: { enabled: true } });
+    expect(hasExternal(off)).toBe(true);
+    const { snapshot } = observed();
+    Object.assign(snapshot.settings.values, { externalSessions: { enabled: false } });
+    expect(hasExternal(snapshot)).toBe(true);
+  });
   it("lists each session with its folder, name and state, the one that waits marked, and opens it", async () => {
     const { snapshot } = observed(), onOpen = vi.fn();
     render(<ExternalList snapshot={snapshot} onOpen={onOpen} />);
@@ -45,31 +53,24 @@ describe("the external sessions list", () => {
     expect(rows.map((row) => row.querySelector(".title")?.textContent)).toEqual(["workspace/sample-project Generated widget tidy-up", "workspace/garden-notes bg-12"]);
     expect(rows[0]!.querySelector(".status")?.textContent).toBe("1 to answer");
     expect(rows[1]!.querySelector(".status")?.textContent).toMatch(/^Working/);
+    expect(screen.getByText(/no budget, cap or Moguri approval rule applies to them/)).toBeTruthy();
     expect(rows.every((row) => row.querySelector('[data-provider-logo="claude"]'))).toBe(true);
     await userEvent.click(rows[1]!);
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(EXTERNAL_BACKGROUND);
   });
   it("says when the hook is missing, when the computer cannot list sessions, and when the feature is off", () => {
     const { snapshot } = observed((external) => { external.hooks = external.hooks && { ...external.hooks, installed: false }; external.watch = { status: "failing", diagnostic: "The generated claude command was not found.", at: "2026-01-02T10:00:00.000Z" }; });
+    Object.assign(snapshot.settings.values, { externalSessions: { enabled: false } });
     render(<ExternalList snapshot={snapshot} onOpen={() => {}} />);
     expect(screen.getByText(/Moguri's hook is not installed in Claude Code.*Install it in Moguri on your computer\./)).toBeTruthy();
     expect(screen.getByText("Your computer cannot list Claude Code sessions right now: The generated claude command was not found.")).toBeTruthy();
-    cleanup();
-    Object.assign(snapshot.settings.values, { externalSessions: { enabled: false } });
-    render(<ExternalList snapshot={snapshot} onOpen={() => {}} />);
     expect(screen.getByText("External sessions are turned off on your computer, so this list no longer changes.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /install/i })).toBeNull();
   });
-  it("takes no room when nothing runs outside Moguri", () => {
+  it("says so when nothing runs outside Moguri", () => {
     const { snapshot } = observed((external) => { external.sessions = []; external.approvals = []; });
-    expect(render(<ExternalList snapshot={snapshot} onOpen={() => {}} />).container.textContent).toBe("");
-  });
-  it("follows the session list's search, project and archive choices", () => {
-    const { snapshot } = observed();
-    const titles = (filters: Partial<typeof NO_FILTERS>) => { cleanup(); render(<ExternalList snapshot={snapshot} filters={{ ...NO_FILTERS, ...filters }} onOpen={() => {}} />); return screen.queryAllByRole("button").map((row) => row.querySelector(".title")?.textContent); };
-    expect(titles({ query: "GARDEN" })).toEqual(["workspace/garden-notes bg-12"]);
-    expect(titles({ project: "project-sample" })).toEqual(["workspace/sample-project Generated widget tidy-up"]);
-    expect(titles({ archived: true })).toEqual([]);
+    render(<ExternalList snapshot={snapshot} onOpen={() => {}} />);
+    expect(screen.getByText("No Claude Code session is running outside Moguri.")).toBeTruthy();
   });
   it("puts a waiting permission request in the Inbox, and nothing once it is answered", async () => {
     const { snapshot } = observed(), onOpen = vi.fn();

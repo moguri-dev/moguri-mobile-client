@@ -1,5 +1,5 @@
 import { SESSION_NAVIGATION_STATUSES, sessionNavigationStatuses, type Session, type SessionNavigationStatus, type SessionPromptOrder, type Snapshot } from "@moguri-dev/sdk";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState } from "react";
 import { IconButton } from "./Icon.tsx";
 import { NO_FILTERS, sessionRows, type SessionFilters } from "./model.ts";
 import { isArchived } from "./session-lifecycle.ts";
@@ -10,11 +10,8 @@ const ORDERS: readonly { value: SessionPromptOrder; label: string }[] = [
   { value: "default", label: "Priority" }, { value: "newest", label: "Newest prompt" }, { value: "oldest", label: "Oldest prompt" },
 ];
 
-export function SessionList({ snapshot, external, filters, onFilters, onOpen, onActions }: {
-  snapshot: Snapshot;
-  /** The sessions started outside Moguri, which the same search and project choice narrow. */
-  external?: ReactNode;
-  filters: SessionFilters; onFilters: (filters: SessionFilters) => void; onOpen: (sessionId: string) => void;
+export function SessionList({ snapshot, filters, onFilters, onOpen, onActions }: {
+  snapshot: Snapshot; filters: SessionFilters; onFilters: (filters: SessionFilters) => void; onOpen: (sessionId: string) => void;
   /** Opens the archive, restore and delete actions of one session. */
   onActions: (session: Session) => void;
 }) {
@@ -22,7 +19,7 @@ export function SessionList({ snapshot, external, filters, onFilters, onOpen, on
   // The status counts and the first-use hint are about the list that is shown: the active sessions, or the archived ones.
   const all = sessionRows(snapshot, { ...NO_FILTERS, archived: filters.archived }), rows = sessionRows(snapshot, filters), chosen = filters.statuses.length + (filters.project === null ? 0 : 1);
   const archived = snapshot.sessions.filter(isArchived).length;
-  if (!all.length && !archived && !filters.archived) return <>{external}<p className="empty">No sessions yet. Tap New session to start one.</p></>;
+  if (!all.length && !archived && !filters.archived) return <p className="empty">No sessions yet. Tap New session to start one.</p>;
   const projects = [...snapshot.projects].sort((a, b) => a.name.localeCompare(b.name)), count = (status: SessionNavigationStatus) => all.filter(({ session }) => sessionNavigationStatuses(session, snapshot).includes(status)).length;
   const toggle = (status: SessionNavigationStatus) => onFilters({ ...filters, statuses: filters.statuses.includes(status) ? filters.statuses.filter((value) => value !== status) : [...filters.statuses, status] });
   const narrowed = filters.query.trim() !== "" || chosen > 0;
@@ -42,7 +39,6 @@ export function SessionList({ snapshot, external, filters, onFilters, onOpen, on
       <div className="actions"><button type="button" className="primary" onClick={() => setChoosing(false)}>Show {rows.length} {rows.length === 1 ? "session" : "sessions"}</button>
         <button type="button" disabled={!chosen} onClick={() => onFilters({ ...filters, statuses: [], project: null })}>Clear</button></div>
     </Sheet>}
-    {external}
     {!rows.length && (narrowed ? <p className="empty">No session matches. <button type="button" className="link" onClick={() => onFilters({ ...filters, query: "", statuses: [], project: null })}>Show all</button></p>
       : <p className="empty">{filters.archived ? "No archived sessions." : "Every session is archived. Tap Archived to see them."}</p>)}
     <ul className="list" aria-label={filters.archived ? "Archived sessions" : "Sessions"}>

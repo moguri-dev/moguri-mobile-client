@@ -277,7 +277,6 @@ article .button { margin-top: 8px; }
 .waiting-notes h2 { font-size: 1rem; margin: 12px 0 6px; }
 .waiting-note { display: flex; align-items: center; gap: 8px; } .waiting-note p { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .external .composer .hint { margin: 0 0 6px; }
-.group-title { font-size: 1rem; margin: 12px 0 8px; }
 .external-row { grid-template-columns: auto auto minmax(0, 1fr); } .row.external-row .status { grid-column: 3; }
 .provider-logo { flex: none; width: 1.15em; height: 1.15em; }
 /* Harness accounts with their own usage, and what a limit-stopped chat can continue on instead. */

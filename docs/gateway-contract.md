@@ -131,7 +131,7 @@ Besides sessions, questions and attention, the client reads these fields. All bu
 | `provider.models[].ultracode` and `sessions[].controls.ultracode` | Whether a session's options offer **Ultracode**, and whether it is on |
 | `harnessAccounts`, `planUsageAccounts` (with `source`, `checkedAt`, `readBy`) and `sessions[].agentSession` | **Accounts** under Settings (SDK `accountUsageRows`) and the alternatives of a limit-stopped chat (SDK `limitAlternatives`) |
 | `reviewNotes`, `reviewRuns` | The notes and the review agent's runs in the **Review** pane, and those of a pull request without a chat (`sessionId: null` with a `projectId`) |
-| `external` (`sessions`, `approvals`, `actions`, `hooks`, `watch`) and `settings.values.externalSessions.enabled` | The **External sessions** group of the session list, an external session's chat and the permission requests in the Inbox |
+| `external` (`sessions`, `approvals`, `actions`, `hooks`, `watch`) and `settings.values.externalSessions.enabled` | The **External** tab, an external session's chat and the permission requests in the Inbox |
 | `policy.allowedEnvs` and `capabilities` | The Envs offered under **Runs on**; one that is not ready is listed with its reason and cannot be chosen |
 | `settings.values.kupo.workflow` | Whether Kupo's routing can be chosen at all (only while it is `auto`) |
 | `settings.values.kupo.decisionModelId` | The model that decides how Kupo routes, shown read-only in the session options and under Insights; absent or `null` reads **Automatic**. A phone cannot change it, and the gateway refuses the `routing.decision-models` query and `/kupo decision MODEL_ID`. |
@@ -244,7 +244,7 @@ Decision D131. [`src/ui/panes/PullRequestReview.tsx`](../src/ui/panes/PullReques
 
 ## External sessions (protocols 143 and 148)
 
-Decisions D127 and D136. Claude Code sessions started outside Moguri are in `snapshot.external`; the **Sessions** tab lists them as a group above the Moguri sessions, following its search and project filter. [`src/ui/External.tsx`](../src/ui/External.tsx) asks the SDK's `externalSessionActions` (with `phone: true`) what can be done with a session, and shows its reason for what cannot.
+Decisions D127 and D136. Claude Code sessions started outside Moguri are in `snapshot.external`; the **External** tab shows while `externalSessions.enabled` is on or a session is known. [`src/ui/External.tsx`](../src/ui/External.tsx) asks the SDK's `externalSessionActions` (with `phone: true`) what can be done with a session, and shows its reason for what cannot.
 
 | Action | Command | Notes |
 | --- | --- | --- |

@@ -10,7 +10,6 @@ import { Conversation } from "./Conversation.tsx";
 import { externalMessages, externalTurns } from "./external-chat.ts";
 import { useAction, useRead, useWhile } from "./hooks.ts";
 import { Icon, IconButton, type IconName } from "./Icon.tsx";
-import { NO_FILTERS, type SessionFilters } from "./model.ts";
 import { PaneStatus } from "./panes/PaneStatus.tsx";
 import { ChangesView, FilesView, PlanSteps } from "./panes/WorkspacePanes.tsx";
 import { Tabs } from "./Tabs.tsx";
@@ -24,26 +23,21 @@ function Heading({ session }: { session: ExternalSession }) {
   return <><span className="project">{folder(session)}</span>{named ? ` ${title}` : session.shortId ? ` ${session.shortId}` : ""}</>;
 }
 
+/** Whether the home screen has anything to show about Claude Code sessions started outside Moguri. */
+export const hasExternal = (snapshot: Pick<Snapshot, "external" | "settings">): boolean => externalSessionsEnabled(snapshot.settings.values) || (snapshot.external?.sessions.length ?? 0) > 0;
 /** Sessions that still run somewhere, as the computer sorts them: the ones that wait for the user first. */
 const listed = (snapshot: Pick<Snapshot, "external">): ExternalSession[] => snapshot.external?.sessions ?? [];
-/** The external sessions the list's search and project choice leave. They have no Moguri status and cannot be archived here. */
-function matching(snapshot: Pick<Snapshot, "external">, { query, project, statuses, archived }: SessionFilters): ExternalSession[] {
-  const words = query.trim().toLowerCase();
-  if (archived || statuses.length) return [];
-  return listed(snapshot).filter((session) => (project === null || (session.projectId ?? "") === project) && (!words || `${session.cwd} ${externalSessionTitle(session)}`.toLowerCase().includes(words)));
-}
 
-/** Claude Code sessions started outside Moguri, as a group of the session list. The ones that need an answer are on top. */
-export function ExternalList({ snapshot, filters = NO_FILTERS, onOpen }: { snapshot: Snapshot; filters?: SessionFilters; onOpen: (externalSessionId: string) => void }) {
-  const sessions = matching(snapshot, filters), { external } = snapshot, enabled = externalSessionsEnabled(snapshot.settings.values);
-  const failing = enabled && external?.watch && external.watch.status !== "ok" && !filters.archived ? external.watch : null;
-  if (!sessions.length && !failing) return null;
-  return <>
-    <section className="external-group" aria-label="External sessions">
-      <h2 className="group-title">External sessions</h2>
-      {!enabled && <p className="notice" role="status">External sessions are turned off on your computer, so this list no longer changes.</p>}
-      {failing && <p className="notice" role="status">Your computer cannot list Claude Code sessions right now{failing.diagnostic ? `: ${failing.diagnostic}` : "."}</p>}
-      {sessions.length > 0 && !external?.hooks?.installed && <p className="hint">Moguri's hook is not installed in Claude Code, so sessions can be watched but not answered or noted. Install it in Moguri on your computer.</p>}
+/** Claude Code sessions the computer watches but does not own, with the ones that need an answer on top. */
+export function ExternalList({ snapshot, onOpen }: { snapshot: Snapshot; onOpen: (externalSessionId: string) => void }) {
+  const sessions = listed(snapshot), { external } = snapshot;
+  return (
+    <section aria-label="External sessions">
+      <p className="hint">Claude Code sessions started outside Moguri. Moguri watches them but does not own them: no budget, cap or Moguri approval rule applies to them.</p>
+      {!externalSessionsEnabled(snapshot.settings.values) && <p className="notice" role="status">External sessions are turned off on your computer, so this list no longer changes.</p>}
+      {external?.watch && external.watch.status !== "ok" && <p className="notice" role="status">Your computer cannot list Claude Code sessions right now{external.watch.diagnostic ? `: ${external.watch.diagnostic}` : "."}</p>}
+      {external && !external.hooks?.installed && <p className="hint">Moguri's hook is not installed in Claude Code, so sessions can be watched but not answered or noted. Install it in Moguri on your computer.</p>}
+      {!sessions.length && <p className="empty">No Claude Code session is running outside Moguri.</p>}
       <ul className="list" aria-label="External sessions">
         {sessions.map((session) => {
           const waiting = waitingExternalApprovals(snapshot, session.id).length;
@@ -60,8 +54,7 @@ export function ExternalList({ snapshot, filters = NO_FILTERS, onOpen }: { snaps
         })}
       </ul>
     </section>
-    <h2 className="group-title">Moguri sessions</h2>
-  </>;
+  );
 }
 
 /** The permission requests of external sessions that wait for an answer, for the Inbox. */
