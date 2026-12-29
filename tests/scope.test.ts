@@ -64,7 +64,8 @@ describe("phone command scope", () => {
   });
   it("reads review notes, the review diff, a review preview and external sessions, but never the hook preview", () => {
     for (const query of [{ type: "review.notes", sessionId: "s" }, { type: "session.review_diff", sessionId: "s" }, { type: "review.run.preview", sessionId: "s", target: "local" },
-      { type: "external.status" }, { type: "external.activity", id: "e" }, { type: "external.transcript", id: "e" }]) expect(() => assertPhoneQuery(query)).not.toThrow();
+      { type: "external.status" }, { type: "external.activity", id: "e" }, { type: "external.chat", id: "e" },
+      { type: "external.git", id: "e", diff: true }, { type: "external.files", id: "e", path: "." }, { type: "external.file", id: "e", path: "README.md" }]) expect(() => assertPhoneQuery(query)).not.toThrow();
     expect(() => assertPhoneQuery({ type: "external.hooks.preview", action: "install" })).toThrow(PhoneScopeError);
   });
   it("deletes a session only with the confirmation, and never skips the project's cleanup script", () => {

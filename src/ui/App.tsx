@@ -86,7 +86,7 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
   const page = screen === "settings" ? <Settings client={client} origin={origin} credential={credential} status={status} error={error} link={link} snapshot={snapshot} onBack={() => setScreen("home")} onForget={onForget} />
     : snapshot && session ? <><SessionScreen key={session.id} client={client} origin={origin} deviceId={credential.deviceId} snapshot={snapshot} session={session} onOpenSession={setSessionId} onActions={actions.open}
       onBack={() => setSessionId(session.kind === "side" ? session.parentSessionId ?? null : null)} />{actions.sheets}</>
-    : snapshot && external ? <ExternalScreen key={external.id} client={client} snapshot={snapshot} session={external} onBack={() => setExternalId(null)} />
+    : snapshot && external ? <ExternalScreen key={external.id} client={client} origin={origin} deviceId={credential.deviceId} snapshot={snapshot} session={external} onBack={() => setExternalId(null)} />
     : snapshot && screen === "new" ? <NewSession client={client} snapshot={snapshot} saved={loadSessionDefaults(origin, credential.deviceId)} onBack={() => setScreen("home")} onCreated={(id) => { setScreen("home"); openSession(id); }} />
     : <>
       <main className="home">

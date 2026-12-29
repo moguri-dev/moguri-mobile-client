@@ -267,7 +267,7 @@ article .button { margin-top: 8px; }
 .notes { display: grid; gap: 8px; } .note { margin-top: 0; }
 .note .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .note .meta input { width: 24px; height: 24px; flex: none; margin: 10px 4px 10px 0; }
 .note .badge { margin-left: 0; } .note[data-state="resolved"] { opacity: .7; }
-.note-body, .transcript-text { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-body { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .quote { margin: 6px 0; padding: 6px 8px; border-left: 3px solid var(--border); font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: auto; }
 .note .actions { align-items: center; justify-content: space-between; }
 /* Claude Code sessions started outside Moguri. */
@@ -276,7 +276,9 @@ article .button { margin-top: 8px; }
 .activity .failed strong { color: var(--danger); }
 .waiting-notes h2 { font-size: 1rem; margin: 12px 0 6px; }
 .waiting-note { display: flex; align-items: center; gap: 8px; } .waiting-note p { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.external .composer .tabs.inner { margin: 0 0 6px; }
+.external .composer .hint { margin: 0 0 6px; }
+.external-row { grid-template-columns: auto auto minmax(0, 1fr); } .row.external-row .status { grid-column: 3; }
+.provider-logo { flex: none; width: 1.15em; height: 1.15em; }
 /* Harness accounts with their own usage, and what a limit-stopped chat can continue on instead. */
 .accounts h3, .alternatives h3 { font-size: .95rem; margin: 12px 0 6px; }
 .account { margin-top: 0; } .account + .account, .accounts .list li + li { margin-top: 8px; }

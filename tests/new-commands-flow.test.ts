@@ -172,7 +172,10 @@ describe("external sessions through the gateway", () => {
     expect(phone().external?.approvals).toMatchObject([{ id: EXTERNAL_REQUEST, status: "waiting", tool: "Bash" }]);
     expect((await client.query({ type: "external.status" })).status).toMatchObject({ enabled: true, listener: { state: "listening" } });
     expect((await client.query({ type: "external.activity", id: EXTERNAL_TERMINAL })).activity.map((entry) => entry.kind)).toEqual(["prompt", "tool", "permission"]);
-    expect((await client.query({ type: "external.transcript", id: EXTERNAL_TERMINAL })).entries).toHaveLength(2);
+    const { chat } = await client.query({ type: "external.chat", id: EXTERNAL_TERMINAL });
+    expect(chat?.turns.map((turn) => turn.id)).toEqual(["turn-2"]);
+    expect((await client.query({ type: "external.chat", id: EXTERNAL_TERMINAL, known: chat!.version })).chat).toBeNull();
+    expect((await client.query({ type: "external.git", id: EXTERNAL_TERMINAL, diff: true })).branch).toBe("feat/generated");
     await expect(client.query({ type: "external.hooks.preview", action: "install" } as never)).rejects.toMatchObject({ code: "phone_scope" });
   });
   it("answers one request once, and not after it expired", async () => {

@@ -21,12 +21,21 @@ const firstRepository = (session: Session) => session.repositories?.[0]?.project
 /** The session's uncommitted work: changed files and their diff, followed while a turn runs. */
 export function Changes({ client, session }: { client: PhoneClient; session: Session }) {
   const [repository, setRepository] = useState(() => firstRepository(session));
-  const read = useRead(`${session.id}:${session.workspaceId}:${repository}:git`, (signal) => client.query({ type: "session.git", sessionId: session.id, diff: true, ...(repository ? { repository } : {}) }, signal));
-  useWhile(session.turnId !== null, LIVE_MS, read.reload);
-  const files = useMemo(() => splitDiff(read.value?.diff ?? ""), [read.value?.diff]);
   return (
     <section aria-label="Local changes">
       <RepositoryPicker session={session} value={repository} onChange={setRepository} />
+      <ChangesView id={`${session.id}:${session.workspaceId}:${repository}`} live={session.turnId !== null}
+        read={(signal) => client.query({ type: "session.git", sessionId: session.id, diff: true, ...(repository ? { repository } : {}) }, signal)} />
+    </section>
+  );
+}
+/** The Git state of one folder on the computer, read again while something works in it. */
+export function ChangesView({ id, live, read: git }: { id: string; live: boolean; read: (signal: AbortSignal) => Promise<{ branch: string; status: string; diff: string }> }) {
+  const read = useRead(`${id}:git`, git);
+  useWhile(live, LIVE_MS, read.reload);
+  const files = useMemo(() => splitDiff(read.value?.diff ?? ""), [read.value?.diff]);
+  return (
+    <>
       <PaneStatus read={read} loading="Reading local changes…" />
       {read.value && <>
         <div className="pane-bar"><strong>{read.value.branch}</strong><IconButton icon="Refresh" label="Refresh" className="link" onClick={read.reload} /></div>
@@ -34,20 +43,29 @@ export function Changes({ client, session }: { client: PhoneClient; session: Ses
         {files.map((file) => <DiffFile key={file.path} {...file} open={files.length <= 3} />)}
         {read.value.status && !files.length && <p className="hint">New files are listed above and have no diff yet.</p>}
       </>}
-    </section>
+    </>
   );
 }
 
 /** The session's folder, read-only. Protected paths and links stay hidden, as on the computer. */
 export function Files({ client, session }: { client: PhoneClient; session: Session }) {
-  const [repository, setRepository] = useState(() => firstRepository(session)), [folder, setFolder] = useState("."), [file, setFile] = useState<string | null>(null);
+  const [repository, setRepository] = useState(() => firstRepository(session)), id = `${session.id}:${session.workspaceId}:${repository}`;
   const bound = { sessionId: session.id, ...(repository ? { repository } : {}) };
-  const entries = useRead(`${session.id}:${session.workspaceId}:${repository}:${folder}`, (signal) => client.query({ type: "session.files", path: folder, ...bound }, signal));
-  const content = useRead(`${session.id}:${session.workspaceId}:${repository}:${file}:file`, file ? (signal) => client.query({ type: "session.file", path: file, ...bound }, signal) : null);
-  const up = () => { if (file) setFile(null); else setFolder(folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "."); };
   return (
     <section aria-label="Files">
-      <RepositoryPicker session={session} value={repository} onChange={(next) => { setRepository(next); setFolder("."); setFile(null); }} />
+      <RepositoryPicker session={session} value={repository} onChange={setRepository} />
+      <FilesView key={id} id={id} list={(path, signal) => client.query({ type: "session.files", path, ...bound }, signal)} open={(path, signal) => client.query({ type: "session.file", path, ...bound }, signal)} />
+    </section>
+  );
+}
+/** One folder on the computer, read-only, with the file that was opened in it. */
+export function FilesView({ id, list, open }: { id: string; list: (path: string, signal: AbortSignal) => Promise<{ entries: string[] }>; open: (path: string, signal: AbortSignal) => Promise<{ text: string }> }) {
+  const [folder, setFolder] = useState("."), [file, setFile] = useState<string | null>(null);
+  const entries = useRead(`${id}:${folder}`, (signal) => list(folder, signal));
+  const content = useRead(`${id}:${file}:file`, file ? (signal) => open(file, signal) : null);
+  const up = () => { if (file) setFile(null); else setFolder(folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "."); };
+  return (
+    <>
       <div className="pane-bar"><button type="button" className="link" disabled={!file && folder === "."} onClick={up}>‹ {file ? "Folder" : "Up"}</button><strong className="path">{file ?? (folder === "." ? "Session folder" : folder)}</strong>
         {content.value && <CopyButton className="link" text={content.value.text} label="Copy file" />}</div>
       {file ? <>
@@ -60,11 +78,15 @@ export function Files({ client, session }: { client: PhoneClient; session: Sessi
         ))}</ul>
         {entries.value && !entries.value.entries.length && <p className="empty">No readable files here.</p>}
       </>}
-    </section>
+    </>
   );
 }
 
 const STEPS = { pending: "To do", in_progress: "In progress", done: "Done" } as const;
+export function PlanSteps({ steps }: { steps: readonly { text: string; status: keyof typeof STEPS }[] }) {
+  return <><p className="hint">{steps.filter((step) => step.status === "done").length} of {steps.length} done</p>
+    <ol className="plan">{steps.map((step, index) => <li key={index} data-step={step.status}><span>{step.text}</span><span className="badge">{STEPS[step.status]}</span></li>)}</ol></>;
+}
 /** The agent's current plan, and the project's plan file. */
 export function Plan({ client, session }: { client: PhoneClient; session: Session }) {
   const [file, setFile] = useState(false);
@@ -73,8 +95,7 @@ export function Plan({ client, session }: { client: PhoneClient; session: Sessio
   const read = useRead(`${session.id}:${session.workspaceId}:plan`, file ? (signal) => client.query({ type: "plan.read", sessionId: session.id }, signal) : null);
   return (
     <section aria-label="Plan">
-      {plan ? <><h2>{plan.title}</h2><p className="hint">{plan.steps.filter((step) => step.status === "done").length} of {plan.steps.length} done</p>
-        <ol className="plan">{plan.steps.map((step, index) => <li key={index} data-step={step.status}><span>{step.text}</span><span className="badge">{STEPS[step.status]}</span></li>)}</ol></>
+      {plan ? <><h2>{plan.title}</h2><PlanSteps steps={plan.steps} /></>
         : <p className="empty">The agent has no plan for this turn.</p>}
       {session.projectId && <button type="button" aria-expanded={file} onClick={() => setFile(!file)}>{file ? "Hide plan file" : "Show plan file"}</button>}
       {file && <><PaneStatus read={read} loading="Reading the plan file…" />{read.value && (read.value.exists ? <><p className="hint path">{read.value.path}</p><RichText text={read.value.text} /></> : <p className="empty">This project has no plan file.</p>)}

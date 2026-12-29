@@ -625,6 +625,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         external.observe(); publish("external.session_observed", {});
       },
       expire: (requestId: string) => { external.expire(requestId); publish("external.approval_expired", {}); },
+      idle: (id: string) => { external.idle(id); publish("external.session_observed", {}); },
       removeHook: () => { external.removeHook(); publish("external.hooks_recorded", {}); },
       listen: (on: boolean) => external.listen(on),
     },

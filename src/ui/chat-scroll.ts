@@ -94,7 +94,7 @@ const anchorsIn = (root: HTMLElement | null): Anchor[] => [...root?.querySelecto
 /**
  * Scrolls the page for the chat, which scrolls the document under a sticky top bar. The chat follows new output while the reader is at
  * the end, keeps its place once they scroll up, jumps to turns, and returns to the turn they left: `resume` when the session opens, and
- * the place it had when another tab was shown. `keep` gets the place to remember whenever the reader leaves.
+ * the place it had when another tab was shown. A chat whose messages are still being read is not `active` yet. `keep` gets the place to remember whenever the reader leaves.
  */
 export function useChatScroll({ active, turns, messages, bar, content, resume, keep }: {
   active: boolean; turns: readonly ChatTurn[]; messages: readonly Pick<PublicMessage, "id">[];
@@ -102,13 +102,19 @@ export function useChatScroll({ active, turns, messages, bar, content, resume, k
   resume: ChatPosition | null; keep: (position: ChatPosition | null) => void;
 }): ChatScroll {
   const lastId = messages.at(-1)?.id ?? null;
-  const [start] = useState(() => { const turn = turnToRestore(resume, turns); return turn && resume ? { turn, place: { entryId: resume.entryId, offset: resume.offset }, seen: resume.lastMessageId } : null; });
-  const place = useRef<ChatPlace | null>(start?.place ?? null), following = useRef(start === null);
+  const restored = () => { const turn = turnToRestore(resume, turns); return turn && resume ? { turn, seen: resume.lastMessageId } : null; };
+  const [start] = useState(restored), [opened, setOpened] = useState(active);
+  const place = useRef<ChatPlace | null>(resume ? { entryId: resume.entryId, offset: resume.offset } : null), following = useRef(start === null);
   const last = useRef<ScrollMetrics>({ top: 0, height: 0, view: 0 });
   const [state, setState] = useState({ away: start !== null, atTop: true, current: start?.turn.id ?? null });
   const [reveal, setReveal] = useState<ChatTurn | null>(start?.turn ?? null);
   const [jump, setJump] = useState<{ id: string } | null>(null);
   const [seen, setSeen] = useState(start ? start.seen : lastId);
+  if (active && !opened) {
+    const late = start ? null : restored();
+    setOpened(true);
+    if (late) { setState({ away: true, atTop: true, current: late.turn.id }); setReveal(late.turn); setSeen(late.seen); }
+  }
   const latest = useRef({ turns, messages, keep });
   useEffect(() => { latest.current = { turns, messages, keep }; });
   useEffect(() => { if (!state.away) setSeen(lastId); }, [state.away, lastId]);
