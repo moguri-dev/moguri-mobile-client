@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { PhoneClient } from "../gateway/client.ts";
 import { clearCredential, loadCredential, type DeviceCredential } from "../gateway/credential.ts";
 import { computerName } from "../gateway/computer.ts";
+import { clearSavedState, loadSavedState, StateSaver, type SavedState } from "../gateway/saved-state.ts";
 import { externalFromHash, pushSupport, sessionFromHash } from "../gateway/push.ts";
 import { waitingExternalApprovals } from "@moguri-dev/sdk";
 import { ConnectionBanner } from "./ConnectionBanner.tsx";
@@ -29,6 +30,7 @@ export function App() {
   const forget = useCallback((message: string | null) => {
     // The saved defaults belong to this pairing; a later one starts from the computer's.
     if (credential) saveSessionDefaults(origin, credential.deviceId, null);
+    void clearSavedState();
     clearCredential(); setNotice(message); setCredential(null);
   }, [origin, credential]);
   const refused = useCallback((message: string, code: string) => {
@@ -44,7 +46,10 @@ export function App() {
 
 function Connected({ origin, credential, onForget, onRefused }: { origin: string; credential: DeviceCredential; onForget: (notice: string | null) => void; onRefused: (message: string, code: string) => void }) {
   const client = useMemo(() => new PhoneClient(origin, credential), [origin, credential]);
-  const { snapshot, status, error } = useMoguri(client);
+  const { snapshot: live, status, error } = useMoguri(client);
+  const [saved, setSaved] = useState<SavedState | null>(null);
+  // Until the computer answers, the screens show what it sent last time. The banner says how old that is.
+  const snapshot = live ?? saved?.snapshot ?? null;
   const link = useSyncExternalStore(client.subscribeLink, client.getLink);
   const [tab, setTab] = useState<"inbox" | "sessions" | "external">("inbox"), [screen, setScreen] = useState<"home" | "new" | "settings">("home");
   const [sessionId, setSessionId] = useState<string | null>(() => sessionFromHash(location.hash));
@@ -62,7 +67,7 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
     return () => window.removeEventListener("hashchange", opened);
   }, []);
   const [filters, setFilters] = useState(NO_FILTERS);
-  const answered = snapshot !== null;
+  const answered = live !== null;
   // An Android shell with notifications on gets this pairing again at every start, wherever the switch itself is shown.
   useEffect(() => { if (answered) pushSupport({ origin, credential }).catch((failure: unknown) => console.error("Refreshing the notification setup failed.", failure)); }, [answered, origin, credential]);
   useEffect(() => {
@@ -70,6 +75,19 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
     client.open();
     return () => client.disconnect();
   }, [client, onRefused]);
+  useEffect(() => {
+    let current = true;
+    void loadSavedState(origin, credential).then((state) => { if (current) setSaved(state); });
+    return () => { current = false; };
+  }, [origin, credential]);
+  const saver = useMemo(() => new StateSaver(origin, credential), [origin, credential]);
+  useEffect(() => { if (live) saver.offer(live); }, [live, saver]);
+  useEffect(() => {
+    // The last moment a phone promises to run anything before it may close the app.
+    const hidden = () => { if (document.visibilityState === "hidden") saver.flush(); };
+    document.addEventListener("visibilitychange", hidden);
+    return () => { document.removeEventListener("visibilitychange", hidden); saver.stop(); };
+  }, [saver]);
   // Back on screen and not connected: try at once instead of waiting out the pause between attempts.
   useResume((paused) => { if (paused || client.getState().status !== "connected") client.open(); });
   const session = sessionId ? snapshot?.sessions.find((candidate) => candidate.id === sessionId) ?? null : null;
@@ -79,7 +97,7 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
   const external = externalId ? snapshot?.external?.sessions.find((candidate) => candidate.id === externalId) ?? null : null;
   const home = screen === "home" && !session && !external, noticed = actions.notice !== null, { dismiss } = actions;
   useEffect(() => { if (noticed && !home) dismiss(); }, [noticed, home, dismiss]);
-  const banner = <ConnectionBanner status={status} error={error} link={link} stale={snapshot !== null} onRetry={() => client.open()} />;
+  const banner = <ConnectionBanner status={status} error={error} link={link} seenAt={live ? link.snapshotAt : saved?.savedAt ?? null} onRetry={() => client.open()} />;
   const unread = snapshot ? inboxEntries(snapshot).filter((entry) => !entry.attention.acknowledged).length + waitingExternalApprovals(snapshot).length : 0;
   const externals = snapshot !== null && hasExternal(snapshot), shownTab = tab === "external" && !externals ? "inbox" : tab;
   const openSession = (id: string) => { setExternalId(null); setSessionId(id); };
@@ -87,7 +105,7 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
     : snapshot && session ? <><SessionScreen key={session.id} client={client} origin={origin} deviceId={credential.deviceId} snapshot={snapshot} session={session} onOpenSession={setSessionId} onActions={actions.open}
       onBack={() => setSessionId(session.kind === "side" ? session.parentSessionId ?? null : null)} />{actions.sheets}</>
     : snapshot && external ? <ExternalScreen key={external.id} client={client} origin={origin} deviceId={credential.deviceId} snapshot={snapshot} session={external} onBack={() => setExternalId(null)} />
-    : snapshot && screen === "new" ? <NewSession client={client} snapshot={snapshot} saved={loadSessionDefaults(origin, credential.deviceId)} onBack={() => setScreen("home")} onCreated={(id) => { setScreen("home"); openSession(id); }} />
+    : live && screen === "new" ? <NewSession client={client} snapshot={live} saved={loadSessionDefaults(origin, credential.deviceId)} onBack={() => setScreen("home")} onCreated={(id) => { setScreen("home"); openSession(id); }} />
     : <>
       <main className="home">
         <div className="top">
@@ -98,7 +116,7 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
             </div>
             <div className="bar-actions">
               <IconButton icon="Settings" label="Settings" onClick={() => setScreen("settings")} />
-              <button className="primary" disabled={!snapshot} onClick={() => setScreen("new")}><Icon name="Plus" /> New session</button>
+              <button className="primary" disabled={!live} onClick={() => setScreen("new")}><Icon name="Plus" /> New session</button>
             </div>
           </header>
           <Tabs label="Home" selected={shownTab} onSelect={setTab} tabs={[{ id: "inbox", label: <><Icon name="Inbox" /> Inbox{unread ? ` (${unread})` : ""}</> }, { id: "sessions", label: <><Icon name="Group" /> Sessions</> },

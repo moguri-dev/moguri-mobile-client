@@ -6,11 +6,11 @@ import type { LinkState } from "../src/gateway/client.ts";
 import { ConnectionBanner } from "../src/ui/ConnectionBanner.tsx";
 import { useResume } from "../src/ui/hooks.ts";
 
-const link: LinkState = { attempting: false, retrying: true, snapshotAt: null, computerProtocol: null };
+const link: LinkState = { attempting: false, retrying: true, retryAt: null, snapshotAt: null, computerProtocol: null };
 type Props = Parameters<typeof ConnectionBanner>[0];
 const show = (change: Partial<Props> = {}) => {
   const onRetry = vi.fn();
-  const view = render(<ConnectionBanner status="disconnected" error="Your computer took too long to answer." link={link} stale={false} onRetry={onRetry} {...change} />);
+  const view = render(<ConnectionBanner status="disconnected" error="Your computer took too long to answer." link={link} seenAt={null} onRetry={onRetry} {...change} />);
   return { onRetry, ...view };
 };
 const said = () => screen.getByRole("status").textContent;
@@ -41,9 +41,24 @@ describe("connection banner", () => {
   });
   it("says how old the screen is when it still shows data from before", () => {
     const snapshotAt = new Date(2026, 0, 2, 9, 5).getTime();
-    show({ stale: true, link: { ...link, snapshotAt } });
-    const time = new Date(snapshotAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    show({ seenAt: snapshotAt });
+    const time = new Date(snapshotAt).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     expect(said()).toContain(` What you see is from ${time} and may be out of date.`);
+  });
+  it("counts down to the next attempt outside the text a screen reader announces", () => {
+    vi.useFakeTimers();
+    show({ link: { ...link, retryAt: Date.now() + 8000 } });
+    const before = said();
+    expect(screen.getByText("Next try in 8 s")).toBeTruthy();
+    act(() => { vi.advanceTimersByTime(3000); });
+    expect(screen.getByText("Next try in 5 s")).toBeTruthy();
+    expect(said()).toBe(before);
+    act(() => { vi.advanceTimersByTime(6000); });
+    expect(screen.getByText("Trying again now")).toBeTruthy();
+  });
+  it("says how old saved data is while it connects", () => {
+    show({ status: "connecting", error: null, seenAt: new Date(2026, 0, 2, 9, 5).getTime(), link: { ...link, attempting: true } });
+    expect(said()).toMatch(/^Connecting to Moguri… What you see is from .+ and may be out of date\.$/);
   });
   it("does not promise a retry that is not scheduled", () => {
     show({ link: { ...link, retrying: false } });

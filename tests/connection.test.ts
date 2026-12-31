@@ -55,6 +55,24 @@ describe("a phone that cannot reach its computer", () => {
     await waitFor(() => client.getState().status === "connected", "the connection", 2000);
   });
 
+  it("says when the next attempt starts, after a failed first read and after a lost connection", async () => {
+    const wake = gateway.sleep();
+    client.open();
+    expect(client.getLink().retryAt).toBeNull();
+    await waitFor(() => client.getLink().retryAt !== null, "the first pause");
+    expect(client.getLink().retryAt! - Date.now()).toBeLessThanOrEqual(1000);
+    wake();
+    await waitFor(() => client.getState().status === "connected", "the connection");
+    expect(client.getLink().retryAt).toBeNull();
+    const wakeAgain = gateway.sleep();
+    await waitFor(() => client.getLink().retryAt !== null, "the pause after losing the computer");
+    expect(client.getLink()).toMatchObject({ attempting: false, retrying: true });
+    expect(client.getState().snapshot).not.toBeNull();
+    wakeAgain();
+    await waitFor(() => client.getState().status === "connected", "the second connection");
+    expect(client.getLink().retryAt).toBeNull();
+  });
+
   it("keeps trying while the gateway refuses this login, and connects once it is allowed", async () => {
     gateway.denyIdentity(true);
     client.open();
