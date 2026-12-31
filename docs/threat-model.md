@@ -27,7 +27,7 @@
 - Turn **Ultracode** on or off for a chat that runs a Claude Code agent model. It uses more of your plan.
 - Write review notes on a session's change, resolve or reopen them and send them to the session's agent. Start the review agent after seeing its estimated cost, and stop it. A review is one metered request to the review model chosen on the computer and counts against the session's budget.
 - Do the same on any open pull request of the project's own repository that has no chat, except write a note. Such a review counts against the profile's budget and the global one, not a session's. Its notes can be sent only to a chat that owns the pull request's branch or is linked to it.
-- For Claude Code sessions started outside Moguri (only with **External sessions** on, and for answers and notes only with Moguri's hook installed on the computer): read their recent activity, their whole transcript with tool results, and the changes and files of the folder they run in (protected paths stay hidden, as in a Moguri chat), allow or deny the one tool call a session asks permission for, queue or withdraw a note, and send a prompt to or stop a background session. An allowed call runs with that session's own permissions on your computer; no Moguri budget, cap or approval rule applies to such a session.
+- For Claude Code sessions started outside Moguri (only with **External sessions** on, and for answers and messages only with Moguri's hook installed on the computer): read their recent activity, their whole transcript with tool results, and the changes and files of the folder they run in (protected paths stay hidden, as in a Moguri chat), allow or deny the one tool call a session asks permission for, send or withdraw a message, which steers a working session or wakes an idle one, send a prompt to a background or ended session, and stop a background session. An allowed call runs with that session's own permissions on your computer; no Moguri budget, cap or approval rule applies to such a session.
 
 Every action is recorded as yours, with the phone's device ID as provenance.
 
@@ -46,7 +46,7 @@ Every action is recorded as yours, with the phone's device ID as provenance.
 - Add, rename, remove, select, sign in or refresh a harness account, or switch a chat to an account or model the computer does not offer for it. Nothing switches by itself, also not when a limit resets.
 - Update Claude Code on your computer or turn its automatic updates on. The phone only shows the installed version and whether it is outdated.
 - Edit or remove a review note, turn a pull request's review threads or failed checks into notes, or start a review without confirming its cost.
-- Install or remove Moguri's hook in Claude Code, take an external session over into a Moguri chat, save a permission rule for an external session, or send a prompt to or stop an external session that runs in someone's terminal.
+- Install or remove Moguri's hook in Claude Code, take an external session over into a Moguri chat, save a permission rule for an external session, or stop an external session that runs in someone's terminal.
 - Open a terminal in any other folder, run a project script, or use a terminal at all while **Phone terminals** is off.
 - Commit, stage, rebase, tag, force push or change a remote; publish releases; change repository settings; read CI logs or any repository other than the session project's own.
 - Edit files or the plan, change Kanban cards, or turn pull request automation on or off.

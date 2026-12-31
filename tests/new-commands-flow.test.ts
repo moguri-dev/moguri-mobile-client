@@ -187,13 +187,13 @@ describe("external sessions through the gateway", () => {
     gateway.external.expire(EXTERNAL_REQUEST);
     await expect(client.command({ type: "external.approval.respond", requestId: EXTERNAL_REQUEST, allow: true })).rejects.toMatchObject({ code: "external_approval_expired" });
   });
-  it("queues and withdraws a note, prompts and stops only a background session, and takes nothing over", async () => {
+  it("sends and withdraws a message, prompts and stops only a background session, and takes nothing over", async () => {
     const { id } = await client.command({ type: "external.note.queue", id: EXTERNAL_TERMINAL, text: "Generated note: skip the slow test." });
     expect(external(EXTERNAL_TERMINAL)?.notes).toMatchObject([{ id, text: "Generated note: skip the slow test." }]);
     await client.command({ type: "external.note.withdraw", noteId: id! });
     expect(external(EXTERNAL_TERMINAL)?.notes).toEqual([]);
     await expect(client.command({ type: "external.note.withdraw", noteId: id! })).rejects.toMatchObject({ code: "external_note_missing" });
-    await expect(client.command({ type: "external.prompt.send", id: EXTERNAL_TERMINAL, text: "Generated prompt" })).rejects.toMatchObject({ code: "external_unavailable", message: expect.stringContaining("Queue a note instead") });
+    await expect(client.command({ type: "external.prompt.send", id: EXTERNAL_TERMINAL, text: "Generated prompt" })).rejects.toMatchObject({ code: "external_unavailable", message: expect.stringContaining("takes a message through Moguri") });
     await expect(client.command({ type: "external.stop", id: EXTERNAL_TERMINAL })).rejects.toMatchObject({ code: "external_unavailable" });
     await client.command({ type: "external.prompt.send", id: EXTERNAL_BACKGROUND, text: "Generated prompt: also weed bed two." });
     expect(phone().external?.actions[0]).toMatchObject({ kind: "prompt", status: "exited", exitCode: 0, externalSessionId: EXTERNAL_BACKGROUND });

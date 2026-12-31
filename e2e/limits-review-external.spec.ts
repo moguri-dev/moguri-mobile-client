@@ -252,7 +252,7 @@ test("answers an external session's permission request from the Inbox", async ({
   await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox (2)", "Sessions", "External"]);
 });
 
-test("lists external sessions, reads one, and queues and withdraws a note", async ({ page }) => {
+test("lists external sessions, reads one, and sends and withdraws a message", async ({ page }) => {
   gateway.external.observe();
   await page.getByRole("tab", { name: "External" }).click();
   const rows = page.getByRole("list", { name: "External sessions" }).getByRole("button");
@@ -268,11 +268,11 @@ test("lists external sessions, reads one, and queues and withdraws a note", asyn
   const steer = page.getByRole("region", { name: "Message to Claude Code" });
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
   await steer.getByRole("textbox").fill("Generated note: skip the slow test.");
-  await steer.getByRole("button", { name: "Queue note" }).click();
-  const waiting = page.getByRole("region", { name: "Waiting notes" });
+  await steer.getByRole("button", { name: "Send message" }).click();
+  const waiting = page.getByRole("region", { name: "Waiting messages" });
   await expect(waiting.getByText("Generated note: skip the slow test.")).toBeVisible();
   await shot(page, "external-session");
-  await waiting.getByRole("button", { name: "Withdraw the note" }).click();
+  await waiting.getByRole("button", { name: "Withdraw the message" }).click();
   await expect(waiting).toHaveCount(0);
   expect(gateway.snapshot().external?.sessions.find((entry) => entry.id === EXTERNAL_TERMINAL)?.notes).toEqual([]);
 });

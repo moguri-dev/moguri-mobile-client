@@ -244,14 +244,14 @@ Decision D131. [`src/ui/panes/PullRequestReview.tsx`](../src/ui/panes/PullReques
 
 ## External sessions (protocols 143 and 148)
 
-Decisions D127 and D136. Claude Code sessions started outside Moguri are in `snapshot.external`; the **External** tab shows while `externalSessions.enabled` is on or a session is known. [`src/ui/External.tsx`](../src/ui/External.tsx) asks the SDK's `externalSessionActions` (with `phone: true`) what can be done with a session, and shows its reason for what cannot.
+Decisions D127, D136 and D138. Claude Code sessions started outside Moguri are in `snapshot.external`; the **External** tab shows while `externalSessions.enabled` is on or a session is known. [`src/ui/External.tsx`](../src/ui/External.tsx) asks the SDK's `externalSessionActions` (with `phone: true`) what can be done with a session, and shows its reason for what cannot.
 
 | Action | Command | Notes |
 | --- | --- | --- |
 | Allow or deny a tool call | `external.approval.respond` with `requestId`, `allow` | Answers that one call. Claude Code waits for a bounded time and then asks in its own terminal; the service then answers `external_approval_expired`. Waiting requests are also listed in the Inbox and counted on its tab. |
-| Queue a note | `external.note.queue` with `id`, `text` | Needs Moguri's hook in Claude Code. Read at the session's next stop or prompt. At most 8 KiB, checked before sending. |
-| Withdraw a note | `external.note.withdraw` with `noteId` | Only while it waits. |
-| Send a prompt | `external.prompt.send` with `id`, `text` | Background sessions only, and only while idle when a note can be left instead. Sent once, never repeated. |
+| Send a message | `external.note.queue` with `id`, `text` | Needs Moguri's hook in Claude Code. A working session reads it after its current step, an idle one in a terminal wakes up with it. Without the current hook, after 24 idle hours or on Windows it waits for the next prompt. At most 8 KiB, checked before sending. |
+| Withdraw a message | `external.note.withdraw` with `noteId` | Only while it waits. |
+| Send a prompt | `external.prompt.send` with `id`, `text` | Background sessions, and sessions that have ended, which continue in the background. A working session gets a message instead when it can. Sent once, never repeated. |
 | Stop | `external.stop` with `id` | Background sessions only. |
 
 A session opens as a normal chat. The SDK's `ExternalChatFeed` reads `external.chat` every 3 seconds while the chat is on screen, sending the version it already has, so an unchanged transcript is not sent again; earlier pages are read when asked for, and nothing is kept once the chat closes. Thoughts are left out, as in every chat on the phone. **Code change**, **Files**, **Plan** and **Insights** come from `external.git`, `external.files`, `external.file` and the transcript; `external.activity` is read again every 5 seconds while **Insights** is open and the session works or waits. A notification about an external session carries `externalSessionId` and no `sessionId`; tapping it opens `#external=<id>`.

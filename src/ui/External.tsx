@@ -36,7 +36,7 @@ export function ExternalList({ snapshot, onOpen }: { snapshot: Snapshot; onOpen:
       <p className="hint">Claude Code sessions started outside Moguri. Moguri watches them but does not own them: no budget, cap or Moguri approval rule applies to them.</p>
       {!externalSessionsEnabled(snapshot.settings.values) && <p className="notice" role="status">External sessions are turned off on your computer, so this list no longer changes.</p>}
       {external?.watch && external.watch.status !== "ok" && <p className="notice" role="status">Your computer cannot list Claude Code sessions right now{external.watch.diagnostic ? `: ${external.watch.diagnostic}` : "."}</p>}
-      {external && !external.hooks?.installed && <p className="hint">Moguri's hook is not installed in Claude Code, so sessions can be watched but not answered or noted. Install it in Moguri on your computer.</p>}
+      {external && !external.hooks?.installed && <p className="hint">Moguri's hook is not installed in Claude Code, so sessions can be watched but not answered or sent a message. Install it in Moguri on your computer.</p>}
       {!sessions.length && <p className="empty">No Claude Code session is running outside Moguri.</p>}
       <ul className="list" aria-label="External sessions">
         {sessions.map((session) => {
@@ -212,17 +212,17 @@ function Activity({ client, session }: { client: PhoneClient; session: ExternalS
   );
 }
 
-/** Notes that wait for Claude Code to read them at its next stop or prompt. A waiting note can be taken back. */
+/** Messages Claude Code has not read yet. A waiting one can be taken back. */
 function Notes({ client, session }: { client: PhoneClient; session: ExternalSession }) {
   const { busy, error, run } = useAction();
   if (!session.notes.length) return null;
   return (
-    <section className="waiting-notes" aria-label="Waiting notes">
-      <h2>Waiting notes</h2>
+    <section className="waiting-notes" aria-label="Waiting messages">
+      <h2>Waiting messages</h2>
       <ul className="list">
         {session.notes.map((note) => (
           <li key={note.id} className="waiting-note"><p>{note.text}</p>
-            <IconButton icon="Trash" label="Withdraw the note" className="link" disabled={busy} onClick={() => void run(() => client.command({ type: "external.note.withdraw", noteId: note.id }))} /></li>
+            <IconButton icon="Trash" label="Withdraw the message" className="link" disabled={busy} onClick={() => void run(() => client.command({ type: "external.note.withdraw", noteId: note.id }))} /></li>
         ))}
       </ul>
       {error && <p className="error" role="alert">{error}</p>}
@@ -230,21 +230,21 @@ function Notes({ client, session }: { client: PhoneClient; session: ExternalSess
   );
 }
 
-/** The chat's one message box: a new prompt where Claude Code takes one, else a note Claude reads at its next stop. */
+/** The chat's one message box: a new prompt where Claude Code takes one, else a message that wakes the session or steers its running turn. */
 function Steer({ client, session, live, note, prompt, text, onText, onSent }: {
   client: PhoneClient; session: ExternalSession; live: boolean; note: ExternalActionAvailability; prompt: ExternalActionAvailability; text: string; onText: (text: string) => void; onSent: () => void;
 }) {
   const { busy, error, run } = useAction();
-  // A prompt to a session that still works can continue in a copy, so a note goes first there.
+  // A prompt to a session that still works can continue in a copy, so the message goes through the hook there.
   const how = note.available && (live || !prompt.available) ? "note" : prompt.available ? "prompt" : null, limit = how === "prompt" ? EXTERNAL_LIMITS.promptBytes : EXTERNAL_LIMITS.noteBytes;
   const tooLong = new Blob([text]).size > limit;
   const send = () => void run(() => client.command(how === "prompt" ? { type: "external.prompt.send", id: session.id, text: text.trim() } : { type: "external.note.queue", id: session.id, text: text.trim() }))
     .then((sent) => { if (sent) { onText(""); onSent(); } });
   return (
     <section className="composer" aria-label="Message to Claude Code">
-      <p className="hint">{how === "prompt" ? "Continues this background session with a new prompt." : how === "note" ? "Claude reads a note when it next stops or takes a prompt." : note.reason ?? prompt.reason}</p>
-      <textarea aria-label="Message to Claude Code" placeholder={how === "prompt" ? "Send a new prompt" : "Leave a note"} rows={2} value={text} disabled={!how} onChange={(event) => onText(event.target.value)} />
-      <div className="actions"><IconButton icon="Send" label={how === "prompt" ? "Send prompt" : "Queue note"} className="primary" disabled={busy || !how || !text.trim() || tooLong} onClick={send} /></div>
+      <p className="hint">{how === "prompt" ? session.background ? "Continues this background session with a new prompt." : "Continues this ended session in the background." : how === "note" ? live ? "Claude reads this after its current step." : "Wakes this session with your message." : note.reason ?? prompt.reason}</p>
+      <textarea aria-label="Message to Claude Code" placeholder={how === "prompt" ? "Send a new prompt" : live ? "Steer Claude" : "Send a message"} rows={2} value={text} disabled={!how} onChange={(event) => onText(event.target.value)} />
+      <div className="actions"><IconButton icon="Send" label={how === "prompt" ? "Send prompt" : "Send message"} className="primary" disabled={busy || !how || !text.trim() || tooLong} onClick={send} /></div>
       {tooLong && <p className="error" role="alert">That is longer than {Math.round(limit / 1024)} KiB. Shorten it.</p>}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
