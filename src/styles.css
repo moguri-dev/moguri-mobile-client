@@ -56,7 +56,8 @@ label { display: grid; gap: 6px; margin-bottom: 12px; }
 .banner { padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); font-size: .9rem; }
 .banner p { margin: 0; }
 .banner.offline p { color: var(--danger); }
-.banner .actions { margin: 8px 0 0; }
+.banner .actions { margin: 8px 0 0; align-items: center; }
+.banner .retry-in { font-variant-numeric: tabular-nums; }
 .messages { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .message { padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); max-width: 92%; overflow-wrap: anywhere; }
 .message { min-width: 0; }

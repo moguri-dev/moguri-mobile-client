@@ -9,7 +9,7 @@ import { Settings } from "../src/ui/Settings.tsx";
 
 const ORIGIN = "https://generated-laptop.example.ts.net";
 const credential = { deviceId: "device-generated", token: "t".repeat(32), profileId: "generated-profile", deviceName: "Generated phone", pairedAt: "2026-01-02T03:04:05.000Z" };
-const link: LinkState = { attempting: false, retrying: false, computerProtocol: PROTOCOL_VERSION, snapshotAt: null };
+const link: LinkState = { attempting: false, retrying: false, retryAt: null, computerProtocol: PROTOCOL_VERSION, snapshotAt: null };
 
 function show(snapshot: ReturnType<typeof fixtureSnapshot> | null = fixtureSnapshot()) {
   const client = { disconnect: vi.fn() }, onBack = vi.fn(), onForget = vi.fn();

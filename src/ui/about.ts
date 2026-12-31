@@ -12,6 +12,8 @@ export interface AboutInput {
   hostVersions: PhoneHostVersions | null | undefined;
 }
 
+/** A day and a time, for data that may be from another day. */
+export const dayTime = (at: number): string => new Date(at).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const clockTime = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /** Says which side is behind when the phone app and the computer speak different protocol versions, and what to update. */

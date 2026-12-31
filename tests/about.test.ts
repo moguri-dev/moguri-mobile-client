@@ -5,7 +5,7 @@ import { androidAbout, androidApp, reportProtocolVersion } from "../src/gateway/
 import type { AndroidBridge } from "../src/gateway/push.ts";
 import { aboutFacts, aboutText, computerMoguri, protocolAdvice, type AboutInput } from "../src/ui/about.ts";
 
-const link: LinkState = { attempting: false, retrying: false, snapshotAt: null, computerProtocol: null };
+const link: LinkState = { attempting: false, retrying: false, retryAt: null, snapshotAt: null, computerProtocol: null };
 const input = (change: Partial<AboutInput> = {}): AboutInput => ({
   computer: "fixture-laptop", address: "https://fixture-laptop.example.ts.net", android: null, status: "connected", error: null, link, userAgent: "FixtureBrowser/1.0", hostVersions: null, ...change,
 });

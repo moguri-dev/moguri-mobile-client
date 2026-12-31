@@ -26,6 +26,8 @@ export interface LinkState {
   attempting: boolean;
   /** The client tries again on its own. False once only an update can help, and after disconnect(). */
   retrying: boolean;
+  /** When the next attempt starts, or null while one is under way or none is planned. */
+  retryAt: number | null;
   /** When the snapshot on screen arrived, or null before the first one. */
   snapshotAt: number | null;
   /** The protocol version of the last snapshot the computer sent, including one this app could not accept. */
@@ -44,11 +46,13 @@ export class PhoneClient extends MoguriClient {
   private revokedListener: ((message: string, code: string) => void) | null = null;
   private urgent = 0;
   private missedReads = 0;
+  /** Why the last snapshot read failed, or null when it worked. */
+  private readFailure: unknown = null;
   private nextRead = 0;
   private reading: AbortController | null = null;
   private paced: { promise: Promise<void>; start: () => void } | null = null;
   private readonly replies = new Map<string, (result: CommandResult) => void>();
-  private link: LinkState = { attempting: false, retrying: false, snapshotAt: null, computerProtocol: null };
+  private link: LinkState = { attempting: false, retrying: false, retryAt: null, snapshotAt: null, computerProtocol: null };
   private readonly linkListeners = new Set<() => void>();
   private wanted = false;
   private attempts = 0;
@@ -62,8 +66,13 @@ export class PhoneClient extends MoguriClient {
       if (snapshot && snapshot !== shown) { shown = snapshot; this.setLink({ snapshotAt: Date.now(), computerProtocol: snapshot.protocolVersion }); }
       if (status === before) return;
       before = status;
+      if (status === "connected") this.retryDelay = RETRY_MIN_MS;
+      if (status !== "disconnected" || this.link.attempting || this.link.retryAt !== null) return;
       // A refused event socket only says "close 1008"; one snapshot read per closed socket tells revocation apart from a sleeping host.
-      if (status === "disconnected") void this.refresh();
+      const attempt = this.attempts;
+      void this.refresh().then(() => {
+        if (this.wanted && attempt === this.attempts && this.readFailure !== null && this.getState().status !== "connected") this.pause(this.readFailure);
+      });
     });
   }
   onRevoked(listener: (message: string, code: string) => void): void { this.revokedListener = listener; }
@@ -87,22 +96,32 @@ export class PhoneClient extends MoguriClient {
   private attempt(): void {
     clearTimeout(this.retryTimer);
     const attempt = ++this.attempts;
-    this.setLink({ attempting: true, retrying: true });
-    this.resume().then(() => { if (attempt === this.attempts) this.setLink({ attempting: false }); }, (failure: unknown) => {
-      const code = failure instanceof ClientError ? failure.code : "unreachable";
+    this.setLink({ attempting: true, retrying: true, retryAt: null });
+    this.resume().then(() => {
+      // connect() also resolves after a failed read once there is a snapshot. The pause before the next attempt is ours, so that it can be shown.
+      if (this.readFailure !== null) throw this.readFailure;
+      if (attempt === this.attempts) this.setLink({ attempting: false });
+    }).catch((failure: unknown) => {
       // Replaced by a newer attempt, or closed: revocation and disconnect() both end here.
-      if (!this.wanted || attempt !== this.attempts || code === "connection_cancelled") return;
-      if (UPDATE_CODES.has(code)) {
-        console.error(`Connecting to Moguri failed (${code}). An update is needed, so no further attempt is made until asked.`, failure);
-        this.setLink({ attempting: false, retrying: false });
-        return;
-      }
-      const delay = this.retryDelay;
-      this.retryDelay = Math.min(delay * 2, RETRY_MAX_MS);
-      console.error(`Connecting to Moguri failed (${code}); trying again in ${delay / 1000} s.`, failure);
-      this.setLink({ attempting: false });
-      this.retryTimer = setTimeout(() => this.attempt(), delay);
+      if (!this.wanted || attempt !== this.attempts || (failure instanceof ClientError && failure.code === "connection_cancelled")) return;
+      this.pause(failure);
     });
+  }
+  /** Ends a failed attempt or a lost connection, and plans the next attempt unless only an update can help. */
+  private pause(failure: unknown): void {
+    const code = failure instanceof ClientError ? failure.code : "unreachable";
+    clearTimeout(this.retryTimer);
+    if (UPDATE_CODES.has(code)) {
+      console.error(`Connecting to Moguri failed (${code}). An update is needed, so no further attempt is made until asked.`, failure);
+      this.setLink({ attempting: false, retrying: false, retryAt: null });
+      return;
+    }
+    const delay = this.retryDelay;
+    this.retryDelay = Math.min(delay * 2, RETRY_MAX_MS);
+    console.error(`Connecting to Moguri failed (${code}); trying again in ${delay / 1000} s.`, failure);
+    this.setLink({ attempting: false, retryAt: Date.now() + delay });
+    this.halt();
+    this.retryTimer = setTimeout(() => this.attempt(), delay);
   }
   /** Replaces the event stream and reads fresh state, once. Phones suspend background pages and can leave a dead socket that still looks open. */
   resume(): Promise<void> {
@@ -114,7 +133,7 @@ export class PhoneClient extends MoguriClient {
     this.attempts++;
     clearTimeout(this.retryTimer);
     this.halt();
-    this.setLink({ attempting: false, retrying: false });
+    this.setLink({ attempting: false, retrying: false, retryAt: null });
   }
   private halt(): void {
     super.disconnect();
@@ -198,12 +217,13 @@ export class PhoneClient extends MoguriClient {
     try {
       const snapshot = await this.send("/v1/snapshot", undefined, reading.signal, connection, SNAPSHOT_TIMEOUT_MS);
       this.missedReads = 0;
+      this.readFailure = null;
       // Kept even when the SDK then refuses the snapshot for its version, so the app can say which side is behind.
       if (isRecord(snapshot) && typeof snapshot.protocolVersion === "number") this.setLink({ computerProtocol: snapshot.protocolVersion });
       return snapshot;
     } catch (error) {
       // The SDK words a passed deadline for a client that retries inside connect(); here open() makes the retry and the banner says so.
-      if (error instanceof ClientError) throw error.code === "request_timeout" ? new ClientError(error.code, "Your computer took too long to answer.") : error;
+      if (error instanceof ClientError) throw this.readFailure = error.code === "request_timeout" ? new ClientError(error.code, "Your computer took too long to answer.") : error;
       // One lost read while the event stream is live is not an outage: keep the last snapshot and read again.
       const { status, snapshot } = this.getState();
       if (!reading.signal.aborted && status === "connected" && snapshot && ++this.missedReads < 2) {
@@ -211,7 +231,7 @@ export class PhoneClient extends MoguriClient {
         void this.refresh();
         return snapshot;
       }
-      throw new Error("Moguri could not be reached.", { cause: error });
+      throw this.readFailure = new Error("Moguri could not be reached.", { cause: error });
     } finally {
       const now = Date.now();
       this.nextRead = now + Math.min(Math.max(now - began, MIN_READ_GAP_MS), MAX_READ_GAP_MS);

@@ -24,6 +24,18 @@ export function useResume(onResume: (paused: boolean) => void): void {
   }, []);
 }
 
+/** Whole seconds left until `at`, counted down once a second. Null without a time to wait for. */
+export function useCountdown(at: number | null): number | null {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (at === null) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [at]);
+  return at === null ? null : Math.max(0, Math.ceil((at - now) / 1000));
+}
+
 /** True once `active` has lasted `ms` without a break. */
 export function useLasting(active: boolean, ms: number): boolean {
   const [lasting, setLasting] = useState(false);

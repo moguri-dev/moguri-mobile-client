@@ -22,14 +22,18 @@ async function pair(page: Page) {
 const banner = (page: Page) => page.locator(".banner").getByRole("status");
 const inbox = (page: Page) => page.getByRole("region", { name: "Inbox" }).getByRole("button", { name: /Run the fixture test suite/ });
 /** The header, the navigation and a way on are there, and nothing runs off the side of the phone. */
-async function expectFrame(page: Page, name: string) {
+async function expectFrame(page: Page, name: string, external: string[] = []) {
   await expect(page.getByRole("heading", { name: "Moguri", level: 1 })).toBeVisible();
-  await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox", "Sessions"]);
+  await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText([/^\s*Inbox( \(\d+\))?$/, /^\s*Sessions$/, ...external]);
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   for (const button of ["Try again", "Settings"]) expect((await page.getByRole("button", { name: button }).boundingBox())?.height, `${button} is a 44 px target`).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} fits the screen`).toBe(true);
   if (process.env.MOGURI_SHOTS) await page.screenshot({ path: `${process.env.MOGURI_SHOTS}/${test.info().project.name}-${name}.png` });
 }
+/** A phone that has never saved anything, or whose storage was cleared. */
+const forget = async (page: Page) => {
+  await page.addInitScript(() => { Object.defineProperty(window, "indexedDB", { value: undefined, configurable: true }); });
+};
 /** Hides and shows the page, as switching apps does. */
 const background = (page: Page, state: "hidden" | "visible") => page.evaluate((next) => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => next });
@@ -41,6 +45,7 @@ for (const colorScheme of ["dark", "light"] as const) {
     test.use({ colorScheme });
     test("a cold start against a sleeping computer keeps the app's frame, says what is wrong and connects by itself once it wakes", async ({ page }) => {
       await pair(page);
+      await forget(page);
       const wake = gateway.sleep();
       await page.reload();
       await expect(banner(page)).toContainText("Connecting to Moguri");
@@ -58,8 +63,51 @@ for (const colorScheme of ["dark", "light"] as const) {
   });
 }
 
+test("after a restart, the last chats show while the computer is asleep, with their date and a countdown", async ({ page }) => {
+  await pair(page);
+  await expect(inbox(page)).toBeVisible();
+  await background(page, "hidden");
+  await background(page, "visible");
+  const wake = gateway.sleep();
+  await page.reload();
+  await expect(inbox(page)).toBeVisible();
+  await expect(banner(page)).toContainText(/What you see is from \w+.*\d.* and may be out of date\./);
+  await expect(page.locator(".retry-in")).toHaveText(/Next try in \d+ s/);
+  await expect(page.getByRole("button", { name: "New session" })).toBeDisabled();
+  await expectFrame(page, "saved");
+  await inbox(page).click();
+  await expect(page.getByRole("button", { name: /Back/ })).toBeVisible();
+  await expect(banner(page)).toContainText("What you see is from");
+  if (process.env.MOGURI_SHOTS) await page.screenshot({ path: `${process.env.MOGURI_SHOTS}/${test.info().project.name}-saved-chat.png` });
+  wake();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator(".banner")).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("unpairing removes the chats saved on the phone", async ({ page }) => {
+  const stored = () => page.evaluate(() => new Promise<number>((resolve, reject) => {
+    const opening = indexedDB.open("moguri.phone.saved-state.v1", 1);
+    opening.onerror = () => reject(opening.error);
+    opening.onsuccess = () => {
+      const count = opening.result.transaction("states").objectStore("states").count();
+      count.onsuccess = () => { opening.result.close(); resolve(count.result); };
+    };
+  }));
+  await pair(page);
+  await expect(inbox(page)).toBeVisible();
+  await background(page, "hidden");
+  await expect.poll(stored).toBe(1);
+  await background(page, "visible");
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Unpair" }).click();
+  await expect(page.getByRole("button", { name: "Pair" })).toBeVisible();
+  await expect.poll(stored).toBe(0);
+});
+
 test("opens Settings and About while the computer is asleep", async ({ page }) => {
   await pair(page);
+  await forget(page);
   gateway.sleep();
   await page.reload();
   await page.getByRole("button", { name: "Settings" }).click();
@@ -117,7 +165,7 @@ test("keeps the last conversation on screen, marked as old, when the computer fa
   await page.getByRole("tab", { name: "Sessions" }).click();
   await page.getByRole("button", { name: /Tidy the demo README/ }).click();
   const wake = gateway.sleep();
-  await expect(banner(page)).toContainText(/Offline\. .* What you see is from \d{1,2}[:.]\d{2}.* and may be out of date\./);
+  await expect(banner(page)).toContainText(/Offline\. .* What you see is from \w+.*\d{1,2}[:.]\d{2}.* and may be out of date\./);
   await expect(page.getByLabel("Conversation").getByText("The README is tidier.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Back to list" })).toBeVisible();

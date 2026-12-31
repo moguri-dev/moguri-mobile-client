@@ -30,7 +30,7 @@ interface Answers { pull?: () => ReviewPullRequestState; preview?: (paths?: stri
 function stubClient(answers: Answers = {}, protocol: number | null = 146) {
   const panes = fakePanes(() => {});
   return {
-    getLink: () => ({ attempting: false, retrying: false, snapshotAt: null, computerProtocol: protocol }),
+    getLink: () => ({ attempting: false, retrying: false, retryAt: null, snapshotAt: null, computerProtocol: protocol }),
     command: vi.fn(async (_command: Command) => ({})),
     query: vi.fn(async (query: { type: string; paths?: string[] }) => {
       if (query.type === "review.run.preview") return (answers.preview ?? (() => preview()))(query.paths);
