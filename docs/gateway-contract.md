@@ -249,7 +249,7 @@ Decisions D127, D136 and D138. Claude Code sessions started outside Moguri are i
 | Action | Command | Notes |
 | --- | --- | --- |
 | Allow or deny a tool call | `external.approval.respond` with `requestId`, `allow` | Answers that one call. Claude Code waits for a bounded time and then asks in its own terminal; the service then answers `external_approval_expired`. Waiting requests are also listed in the Inbox and counted on its tab. |
-| Send a message | `external.note.queue` with `id`, `text` | Needs Moguri's hook in Claude Code. A working session reads it after its current step, an idle one in a terminal wakes up with it. Without the current hook, after 24 idle hours or on Windows it waits for the next prompt. At most 8 KiB, checked before sending. |
+| Send a message | `external.note.queue` with `id`, `text` | Needs Moguri's hook in Claude Code. A working session reads it after its current step, an idle one in a terminal wakes up with it when `source.wakes` is true, and otherwise reads it with its next prompt. `externalMessageHint` says which. At most 8 KiB, checked before sending. |
 | Withdraw a message | `external.note.withdraw` with `noteId` | Only while it waits. |
 | Send a prompt | `external.prompt.send` with `id`, `text` | Background sessions, and sessions that have ended, which continue in the background. A working session gets a message instead when it can. Sent once, never repeated. |
 | Stop | `external.stop` with `id` | Background sessions only. |

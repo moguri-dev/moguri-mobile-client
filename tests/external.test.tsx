@@ -166,11 +166,13 @@ describe("an external session", () => {
     expect(client.command).toHaveBeenCalledExactlyOnceWith({ type: "external.note.queue", id: EXTERNAL_TERMINAL, text: "Generated note: skip the slow test." });
     expect((steer().getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
   });
-  it("says what a message does: steers a working session, wakes an idle one, continues an ended one", async () => {
-    const as = (state: "working" | "idle" | "stopped") => { cleanup(); return show(EXTERNAL_TERMINAL, { change: (external) => { external.approvals = []; external.sessions[0]!.state = state; } }).client; };
+  it("says what a message does: steers a working session, wakes an idle one only when it can, continues an ended one", async () => {
+    const as = (state: "working" | "idle" | "stopped", wakes = false) => { cleanup(); return show(EXTERNAL_TERMINAL, { change: (external) => { external.approvals = []; external.sessions[0]!.state = state; if (wakes) external.sessions[0]!.source.wakes = true; } }).client; };
     as("working");
     expect(steer().getByText("Claude reads this after its current step.")).toBeTruthy();
     as("idle");
+    expect(steer().getByText(/^Moguri can't wake this session yet\./)).toBeTruthy();
+    as("idle", true);
     expect(steer().getByText("Wakes this session with your message.")).toBeTruthy();
     const client = as("stopped");
     expect(steer().getByText("Continues this ended session in the background.")).toBeTruthy();
@@ -188,6 +190,7 @@ describe("an external session", () => {
     cleanup();
     show(EXTERNAL_BACKGROUND);
     expect(steer().getByRole("button", { name: "Send message" })).toBeTruthy();
+    expect(steer().getByText("Claude reads this after its current step.")).toBeTruthy();
   });
   it("withdraws a waiting note", async () => {
     const { client } = show(EXTERNAL_TERMINAL, { change: (external) => { external.sessions[0]!.notes = [{ id: "note-1", externalSessionId: EXTERNAL_TERMINAL, text: "Generated note: skip the slow test.", queuedAt: "2026-01-02T10:00:00.000Z" }]; } });
