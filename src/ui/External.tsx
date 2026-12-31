@@ -1,4 +1,4 @@
-import { EXTERNAL_LIMITS, EXTERNAL_UNMETERED_NOTICE, ExternalChatFeed, externalActionContext, externalApprovalStatusLabel, externalKindLabel, externalSessionActions, externalSessionsEnabled, externalSessionTitle,
+import { EXTERNAL_LIMITS, EXTERNAL_UNMETERED_NOTICE, ExternalChatFeed, externalActionContext, externalApprovalStatusLabel, externalKindLabel, externalMessageHint, externalSessionActions, externalSessionsEnabled, externalSessionTitle,
   externalStatusLine, waitingExternalApprovals, type ExternalAction, type ExternalActionAvailability, type ExternalActivity, type ExternalApproval, type ExternalChat, type ExternalSession, type Snapshot } from "@moguri-dev/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
@@ -230,7 +230,7 @@ function Notes({ client, session }: { client: PhoneClient; session: ExternalSess
   );
 }
 
-/** The chat's one message box: a new prompt where Claude Code takes one, else a message that wakes the session or steers its running turn. */
+/** The chat's one message box: a new prompt where Claude Code takes one, else a message that steers, wakes or waits. */
 function Steer({ client, session, live, note, prompt, text, onText, onSent }: {
   client: PhoneClient; session: ExternalSession; live: boolean; note: ExternalActionAvailability; prompt: ExternalActionAvailability; text: string; onText: (text: string) => void; onSent: () => void;
 }) {
@@ -242,7 +242,7 @@ function Steer({ client, session, live, note, prompt, text, onText, onSent }: {
     .then((sent) => { if (sent) { onText(""); onSent(); } });
   return (
     <section className="composer" aria-label="Message to Claude Code">
-      <p className="hint">{how === "prompt" ? session.background ? "Continues this background session with a new prompt." : "Continues this ended session in the background." : how === "note" ? live ? "Claude reads this after its current step." : "Wakes this session with your message." : note.reason ?? prompt.reason}</p>
+      <p className="hint">{how ? externalMessageHint(how === "note" ? { ...session, background: false } : session) : note.reason ?? prompt.reason}</p>
       <textarea aria-label="Message to Claude Code" placeholder={how === "prompt" ? "Send a new prompt" : live ? "Steer Claude" : "Send a message"} rows={2} value={text} disabled={!how} onChange={(event) => onText(event.target.value)} />
       <div className="actions"><IconButton icon="Send" label={how === "prompt" ? "Send prompt" : "Send message"} className="primary" disabled={busy || !how || !text.trim() || tooLong} onClick={send} /></div>
       {tooLong && <p className="error" role="alert">That is longer than {Math.round(limit / 1024)} KiB. Shorten it.</p>}
