@@ -158,15 +158,27 @@ describe("an external session", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Insights" }));
     expect(within(screen.getByRole("list", { name: "Answered requests" })).getByRole("listitem").textContent).toMatch(/^Bash: .+/);
   });
-  it("queues a note for a terminal session, and offers no stop", async () => {
+  it("sends a message to a terminal session, and offers no stop", async () => {
     const { client } = show(EXTERNAL_TERMINAL);
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     await userEvent.type(steer().getByRole("textbox"), "Generated note: skip the slow test.");
-    await userEvent.click(steer().getByRole("button", { name: "Queue note" }));
+    await userEvent.click(steer().getByRole("button", { name: "Send message" }));
     expect(client.command).toHaveBeenCalledExactlyOnceWith({ type: "external.note.queue", id: EXTERNAL_TERMINAL, text: "Generated note: skip the slow test." });
     expect((steer().getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
   });
-  it("prompts an idle background session, notes a working one, and stops it", async () => {
+  it("says what a message does: steers a working session, wakes an idle one, continues an ended one", async () => {
+    const as = (state: "working" | "idle" | "stopped") => { cleanup(); return show(EXTERNAL_TERMINAL, { change: (external) => { external.approvals = []; external.sessions[0]!.state = state; } }).client; };
+    as("working");
+    expect(steer().getByText("Claude reads this after its current step.")).toBeTruthy();
+    as("idle");
+    expect(steer().getByText("Wakes this session with your message.")).toBeTruthy();
+    const client = as("stopped");
+    expect(steer().getByText("Continues this ended session in the background.")).toBeTruthy();
+    await userEvent.type(steer().getByRole("textbox"), "Generated prompt: one more thing.");
+    await userEvent.click(steer().getByRole("button", { name: "Send prompt" }));
+    expect(client.command).toHaveBeenLastCalledWith({ type: "external.prompt.send", id: EXTERNAL_TERMINAL, text: "Generated prompt: one more thing." });
+  });
+  it("prompts an idle background session, messages a working one, and stops it", async () => {
     const { client } = show(EXTERNAL_BACKGROUND, { change: (external) => { external.sessions[1]!.state = "idle"; } });
     await userEvent.type(steer().getByRole("textbox"), "Generated prompt: also weed bed two.");
     await userEvent.click(steer().getByRole("button", { name: "Send prompt" }));
@@ -175,13 +187,13 @@ describe("an external session", () => {
     expect(client.command).toHaveBeenLastCalledWith({ type: "external.stop", id: EXTERNAL_BACKGROUND });
     cleanup();
     show(EXTERNAL_BACKGROUND);
-    expect(steer().getByRole("button", { name: "Queue note" })).toBeTruthy();
+    expect(steer().getByRole("button", { name: "Send message" })).toBeTruthy();
   });
   it("withdraws a waiting note", async () => {
     const { client } = show(EXTERNAL_TERMINAL, { change: (external) => { external.sessions[0]!.notes = [{ id: "note-1", externalSessionId: EXTERNAL_TERMINAL, text: "Generated note: skip the slow test.", queuedAt: "2026-01-02T10:00:00.000Z" }]; } });
-    const waiting = within(screen.getByRole("region", { name: "Waiting notes" }));
+    const waiting = within(screen.getByRole("region", { name: "Waiting messages" }));
     expect(waiting.getByText("Generated note: skip the slow test.")).toBeTruthy();
-    await userEvent.click(waiting.getByRole("button", { name: "Withdraw the note" }));
+    await userEvent.click(waiting.getByRole("button", { name: "Withdraw the message" }));
     expect(client.command).toHaveBeenCalledExactlyOnceWith({ type: "external.note.withdraw", noteId: "note-1" });
   });
   it("refuses a note longer than the bound before sending it", async () => {
@@ -189,7 +201,7 @@ describe("an external session", () => {
     await userEvent.click(steer().getByRole("textbox"));
     await userEvent.paste("n".repeat(8 * 1024 + 1));
     expect(steer().getByRole("alert").textContent).toBe("That is longer than 8 KiB. Shorten it.");
-    expect((steer().getByRole("button", { name: "Queue note" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((steer().getByRole("button", { name: "Send message" }) as HTMLButtonElement).disabled).toBe(true);
     expect(client.command).not.toHaveBeenCalled();
   });
   it("cannot answer or note without the hook or while the listener is down, and says which", async () => {
