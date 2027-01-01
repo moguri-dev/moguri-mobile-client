@@ -9,6 +9,7 @@ Steer your [Moguri](https://github.com/moguri-dev/moguri) sessions from your pho
 ## What it does
 
 - **Inbox first:** questions, approvals and errors that need you.
+- **One chat:** with **One chat** on in Moguri on your computer (**Settings**, **Experiments**), the phone opens on that chat. Write anything, with files and the short list of slash commands that work there, and Moguri hands it to the right project. Answer, stop or correct each task from its card, see one chat per project, and start work from the pull requests, issues and security alerts of your projects under **GitHub**. The mode is turned on and off only on the computer.
 - **Sessions** in the desktop's priority order, with search that ignores case and accents, status and project filters, and sorting by prompt time. **Archived** shows the archived sessions in place of the others.
 - **New session** in an existing project (searchable) or as a free chat. It shows the model, effort and Env the computer's defaults give, and any project that has its own. **Change** picks a model, effort, context window, Env and budget for this one session; nothing you pick becomes a default on the computer. With your own defaults saved under **Settings**, it starts from those instead and says so.
 - **Ask Moguri** (on New session): a chat that answers from the Moguri docs and code bundled with your computer's Moguri, with the desktop's starters to draft a prompt. It runs on Local.

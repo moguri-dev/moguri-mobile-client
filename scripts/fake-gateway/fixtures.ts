@@ -94,5 +94,6 @@ export function fixtureSnapshot(): Snapshot {
     projectConfigurations: [{ ...garden, revision: 1, values: { ...garden.values, defaults: { modelId: "fixture-small" } } }], lastModelSelection: null,
     settings: { revision: 1, permissionRevision: 1, values: { notifications: { inApp: true }, kupo: { workflow: "auto" }, startup: { global: { modelId: "fixture-model", modelOptions: { thinkingEffort: "medium" } }, profile: {} } }, defaults: {} },
     routings: [], issues: [{ id: "card-1", projectId: "project-sample", number: 3, title: "Rename the widget", body: "Keep the old export.", archived: false }], managedWorkspaces: [], changeSets: [], terminals: [], jobs: [],
+    oneChat: { sessionId: null, tasks: [], overlaps: [] }, ideas: [],
   } as unknown as Snapshot;
 }

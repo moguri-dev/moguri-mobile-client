@@ -1,9 +1,10 @@
-import { DraftEditor, type Session } from "@moguri-dev/sdk";
+import { DraftEditor, oneChatCommandProblem, oneChatCommands, type Session } from "@moguri-dev/sdk";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type ReactNode } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { checkRoom, FILE_LIMITS, longPaste } from "../gateway/files.ts";
 import { sendPrompt } from "../gateway/send.ts";
 import { AttachButtons, AttachmentList, PickingNotes, usePicking } from "./Attachments.tsx";
+import { CommandHints } from "./CommandHints.tsx";
 import { useAction } from "./hooks.ts";
 import { IconButton } from "./Icon.tsx";
 import { isBusy } from "./model.ts";
@@ -11,7 +12,8 @@ import { isBusy } from "./model.ts";
 /** Text to put into the composer from outside it, such as an Ask Moguri starter. A new object fills it again. */
 export interface Fill { text: string }
 
-export function Composer({ client, session, options, fill, onSent }: { client: PhoneClient; session: Session; options: ReactNode; fill: Fill | null; onSent?: () => void }) {
+/** `oneChat` makes this the one chat's box: every message is routed on its own, and only its short list of commands can be sent. */
+export function Composer({ client, session, options, fill, onSent, oneChat }: { client: PhoneClient; session: Session; options: ReactNode; fill: Fill | null; onSent?: () => void; oneChat?: { suggestions: string[] } }) {
   // One editor per session; the SDK editor guards concurrent desktop edits and never resends an unconfirmed prompt.
   const editor = useMemo(() => new DraftEditor(client, session.id, session.draft), [client, session.id]);
   useEffect(() => () => {
@@ -45,16 +47,18 @@ export function Composer({ client, session, options, fill, onSent }: { client: P
     // A refused paste is back in the text box with the editor's own error, so only the code is logged.
     editor.paste(text, selectionStart, selectionEnd).catch((failure: unknown) => console.error("Pasted text was not attached.", failure instanceof Error && "code" in failure ? failure.code : "no code"));
   };
-  const busySession = isBusy(session), pending = state.pendingAttachments.length > 0;
+  const busySession = !oneChat && isBusy(session), problem = oneChat ? oneChatCommandProblem(state.text) : null, pending = state.pendingAttachments.length > 0;
   const send = (delivery: "auto" | "steer" | "queue") => void run(() => sendPrompt(client, editor, delivery)).then((sent) => { if (sent) { picking.clear(); onSent?.(); } });
-  const blocked = busy || pending || !state.text.trim() && !state.attachments.length;
+  const blocked = busy || pending || problem !== null || !state.text.trim() && !state.attachments.length;
   return (
     <section className="composer" aria-label="Composer">
       {options}
+      {oneChat && !state.text && !state.attachments.length && oneChat.suggestions.length > 0 && <div className="starters" role="group" aria-label="Suggestions">{oneChat.suggestions.map((text) => <button key={text} type="button" onClick={() => editor.edit(text)}>{text}</button>)}</div>}
+      {oneChat && <CommandHints text={state.text} commands={oneChatCommands()} problem={problem} onPick={(text) => { editor.edit(text); prompt.current?.focus(); }} />}
       <AttachmentList attachments={state.attachments} pending={state.pendingAttachments} disabled={busy}
         onRemove={(attachment) => editor.edit(state.text, state.attachments.filter((entry) => entry.id !== attachment.id))} onCancel={(entry) => editor.cancelAttachment(entry.id)} />
       <PickingNotes refused={pasteError ? [...picking.refused, pasteError] : picking.refused} notes={picking.notes} />
-      <textarea ref={prompt} value={state.text} onChange={(event) => editor.edit(event.target.value)} onPaste={paste} placeholder={busySession ? "Steer or queue a prompt" : "Message Moguri"} rows={3} aria-label="Prompt" />
+      <textarea ref={prompt} value={state.text} onChange={(event) => editor.edit(event.target.value)} onPaste={paste} placeholder={oneChat ? "Ask for anything, in any project" : busySession ? "Steer or queue a prompt" : "Message Moguri"} rows={3} aria-label="Prompt" />
       <div className="actions">
         <AttachButtons disabled={busy} onFiles={picking.pick} />
         {busySession ? (

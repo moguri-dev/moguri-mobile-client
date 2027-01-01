@@ -14,6 +14,7 @@ import { OptionsSheet } from "../src/ui/SessionOptions.tsx";
 
 const OLD = "claude-agent.claude-opus-9-1";
 const installation = (change: Partial<ClaudeInstallation> = {}): ClaudeInstallation => ({ version: "9.0.1", latest: "9.0.2", channel: "latest", outdated: true, models: "reported", modelsDiagnostic: null,
+  signIn: { signedOut: false, available: true, reason: null, running: false, last: null },
   update: { method: "claude-update", command: "claude update", available: true, reason: null, running: false, last: null }, ...change });
 /** The fixture profile with the models a generated Claude Code reports: Opus 9.2 and Sonnet 9 now, and two older Opus versions. */
 function claudeSnapshot(favoriteModels: string[] = []): Snapshot {

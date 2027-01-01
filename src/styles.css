@@ -287,3 +287,11 @@ article .button { margin-top: 8px; }
 .account .warning { color: var(--attention); } .account .hint { margin: 6px 0 0; overflow-wrap: anywhere; }
 .alternatives .refused { margin: 0; padding: 8px 12px; overflow-wrap: anywhere; }
 .alternatives summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.one-chat-messages { display: grid; gap: 10px; padding-bottom: 12px; }
+.task h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1rem; overflow-wrap: anywhere; } .task h3 .dot { flex: none; }
+.task .hint, .feed-item .hint { margin: 4px 0; overflow-wrap: anywhere; }
+.task ul.plain a, .feed-item a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+.feed-item { margin-top: 0; }
+.commands { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; max-height: 40dvh; overflow-y: auto; }
+.commands button { width: 100%; text-align: left; }
+.feed-item { padding-block: 4px 12px; } section[aria-label="GitHub inbox"] section + section { margin-top: 16px; }

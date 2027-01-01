@@ -74,8 +74,10 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 | Command | Purpose |
 | --- | --- |
 | `session.create` | Start a session in an existing project (`projectId`) or a free chat (`projectId: null`). `overrides` may choose the options below; `reference: "moguri"` starts [Ask Moguri](#ask-moguri) and needs `projectId: null`. Every other field is refused. |
+| `one_chat.open` | Open the one chat, creating it the first time. Refused with `one_chat_off` while the mode is off on the computer. See [One chat](#one-chat). |
 | `session.configure` | Change the options of a session: the whole `controls` at the session's `expectedRevision`. See [Session options](#session-options-protocol-137). |
 | `draft.save`, `message.send` | Send, steer, queue or interrupt with a prompt (via the SDK `DraftEditor`) |
+| `queue.add` | Reply to a task of the one chat from its card |
 | `queue.send-now` | Send a queued prompt now |
 | `queue.edit`, `queue.reorder`, `queue.remove` | Edit a queued prompt's text and the attachments the service captured for it, change the order or delete one |
 | `attachment.image.add`, `attachment.upload.add`, `attachment.paste.add`, `attachment.document.cancel` | Attach content to the draft or to a queued prompt, and stop a document that is still being read. See [Attachments](#attachments-protocol-137). |
@@ -110,6 +112,7 @@ Everything else is refused, including settings, the settings file, permissions, 
 | `session.git`, `session.files`, `session.file`, `plan.read` | Code change, Files and Plan of one session |
 | `session.pr_status` | Follow-up actions of a linked pull request |
 | `github.project`, `github.source`, `github.browse`, `github.preview`, `github.read` | Pull requests, issues and reviewed changes in the session project's own repository. `scope` needs the session. |
+| `github.feed` | Open pull requests, issues and security alerts of up to 20 projects, for **GitHub** in the one chat. Needs no session. |
 | `routing.options`, `routing.modes` | What Kupo can use in one session: its context windows, and which routings are ready. Only asked while the options of a session that selected Kupo are open. |
 | `review.notes`, `session.review_diff`, `review.run.preview` | The **Review** pane: the notes put back on their lines, the session's change against its base, and what a review would send and cost |
 | `review.notes`, `review.diff`, `review.run.preview` with `projectId` and `pullRequest` | The same for a pull request without a chat: its state, notes and runs, its diff with every file's size, and the preview |
@@ -131,6 +134,7 @@ Besides sessions, questions and attention, the client reads these fields. All bu
 | `provider.models[].ultracode` and `sessions[].controls.ultracode` | Whether a session's options offer **Ultracode**, and whether it is on |
 | `harnessAccounts`, `planUsageAccounts` (with `source`, `checkedAt`, `readBy`) and `sessions[].agentSession` | **Accounts** under Settings (SDK `accountUsageRows`) and the alternatives of a limit-stopped chat (SDK `limitAlternatives`) |
 | `reviewNotes`, `reviewRuns` | The notes and the review agent's runs in the **Review** pane, and those of a pull request without a chat (`sessionId: null` with a `projectId`) |
+| `settings.values.experiments.oneChat`, `oneChat` (`sessionId`, `tasks`, `overlaps`) and `ideas` | The **One chat** tab: its messages, tasks, projects and suggestions (SDK `oneChatEnabled`, `oneChatView`, `oneChatSuggestions`) |
 | `external` (`sessions`, `approvals`, `actions`, `hooks`, `watch`) and `settings.values.externalSessions.enabled` | The **External** tab, an external session's chat and the permission requests in the Inbox |
 | `policy.allowedEnvs` and `capabilities` | The Envs offered under **Runs on**; one that is not ready is listed with its reason and cannot be chosen |
 | `settings.values.kupo.workflow` | Whether Kupo's routing can be chosen at all (only while it is `auto`) |
@@ -241,6 +245,17 @@ Decision D131. [`src/ui/panes/PullRequestReview.tsx`](../src/ui/panes/PullReques
 - **Notes.** `review.note.resolve` as for a session. `review.notes.send` names one chat of `send.sessionIds` and that chat's `queueRevision`; without one the client shows `send.reason`. Notes of another commit are `outdated`. Notes cannot be written on such a pull request, and `review.note.remove` is refused on a phone.
 - **Older computers.** Below protocol 146 the client offers no review here and says that the computer needs a newer Moguri.
 - **Finding the pull request.** Every `github.*` read needs a session (`scope.sessionId`), so a project without any session has no list of pull requests on the phone.
+
+## One chat
+
+[`src/ui/OneChat.tsx`](../src/ui/OneChat.tsx) shows the mode of the same name. The tab exists only while `settings.values.experiments.oneChat` is on. A phone cannot turn it on or off.
+
+- **Opening.** When the snapshot has no such chat, the client sends `one_chat.open` once the tab is shown.
+- **Sending.** The box is the normal composer on that chat's draft, so attachments work as in any chat. Every message is sent with delivery `auto` and is queued by the service when the chat is busy; there is no steering. The message's attachments go to the tasks it starts.
+- **Slash commands.** Only those of the SDK's `oneChatCommands()` are offered. For any other the client shows `oneChatCommandProblem` and disables **Send**; the service refuses it with `one_chat_command`.
+- **Tasks.** A card replies with `queue.add`, stops with `session.stop`, and answers questions and approvals as in a chat. **Wrong project** stops a running task and starts the sentence that corrects it.
+- **GitHub.** `github.feed` reads 20 projects at a time. A list that could not be read is named with its reason, next to those that could.
+- **Older computers.** Attachments and slash commands in this chat need Moguri 0.38.1 on the computer.
 
 ## External sessions (protocols 143 and 148)
 

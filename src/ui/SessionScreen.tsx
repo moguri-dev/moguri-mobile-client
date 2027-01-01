@@ -146,7 +146,7 @@ export function ApprovalCard({ client, session, approval }: { client: PhoneClien
 
 type Choice = { text: string; other?: true } | { skip: true };
 
-function Questions({ client, questions }: { client: PhoneClient; questions: UserQuestion[] }) {
+export function Questions({ client, questions }: { client: PhoneClient; questions: UserQuestion[] }) {
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const { busy, error, run } = useAction();
   const batchId = questions[0]?.batch?.id;
