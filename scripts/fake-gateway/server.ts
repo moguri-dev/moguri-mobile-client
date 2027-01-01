@@ -26,6 +26,10 @@ export interface CommandRecord { id: string; deviceId: string; command: Command 
 /** A generated P-256 public point (65 bytes, base64url). It signs nothing. */
 const FIXTURE_PUSH_KEY = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString("base64url");
 
+const GITHUB_FEED = [
+  { kind: "pull", projectId: "project-sample", repository: "sample-owner/sample-project", number: 12, title: "Tidy the demo README", url: "https://github.com/sample-owner/sample-project/pull/12", author: "sample-owner", draft: false, severity: null, createdAt: "2026-01-02T09:00:00.000Z", updatedAt: "2026-01-02T09:30:00.000Z" },
+  { kind: "vulnerability", projectId: "project-garden", repository: "sample-owner/garden-notes", number: 3, title: "Sample parser reads past its input", url: "https://github.com/sample-owner/garden-notes/security/dependabot/3", author: null, draft: false, severity: "high", createdAt: "2026-01-02T08:00:00.000Z", updatedAt: "2026-01-02T08:00:00.000Z" },
+];
 const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json" };
 
 export async function startFakeGateway(options: FakeGatewayOptions = {}) {
@@ -148,6 +152,13 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         const session = startSession("New session", { projectId, titleSource: "factory", controls, defaults, ...(command.reference ? { homeRoot: { root: REFERENCE_ROOT, device: "1", inode: "1" } } : {}) });
         emit("session.created", session, { actor }); return { id: session.id };
       }
+      case "one_chat.open": {
+        if (!snapshot.settings.values.experiments?.oneChat) throw new GatewayError(409, "one_chat_off", "Turn on the single chat in Settings > Experiments first.");
+        if (snapshot.oneChat.sessionId) return { id: snapshot.oneChat.sessionId };
+        const session = startSession("Moguri", { projectId: null, controls: { env: "Local", modelId: "kupo", autonomy: "Manual", budget: { kind: "unlimited" } } });
+        snapshot = { ...snapshot, oneChat: { ...snapshot.oneChat, sessionId: session.id, tasks: snapshot.oneChat.tasks.map((task) => ({ ...task, feedSessionId: session.id })) } };
+        emit("one_chat.opened", session, { actor }); return { id: session.id };
+      }
       case "draft.save": {
         const session = updateSession(command.sessionId, (session) => { expect(session.draft.revision, command.expectedRevision); return { draft: { revision: session.draft.revision + 1, text: command.text, attachments: attachments.keep(session, undefined, command.attachments) } }; });
         emit("draft.saved", session, { actor }); return { revision: session.draft.revision };
@@ -166,6 +177,13 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
           return { draft, messages: [...session.messages, message], status: "running", turnId: message.turnId };
         });
         emit("message.sent", session, { actor, delivery: command.delivery }); return { revision: session.draft.revision };
+      }
+      case "queue.add": {
+        const id = randomUUID(), session = updateSession(command.sessionId, (session) => {
+          expect(session.queueRevision, command.expectedRevision);
+          return { queueRevision: session.queueRevision + 1, queue: [...session.queue, { id, text: command.text, attachments: [], delivery: "queue" as const }] };
+        });
+        emit("queue.enqueued", session, { actor }); return { id };
       }
       case "queue.send-now": {
         const session = updateSession(command.sessionId, (session) => {
@@ -419,6 +437,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         }
         if (typeof body?.type === "string" && body.type.startsWith("external.")) return send(response, 200, external.read(body as unknown as Parameters<typeof external.read>[0]));
         if (body?.type === "routing.options" || body?.type === "routing.modes") return send(response, 200, routingRead(snapshot, body as { type: string; sessionId?: unknown }));
+        if (body?.type === "github.feed") return send(response, 200, { type: "github.feed", readAt: new Date().toISOString(), problems: [{ projectId: "project-garden", list: "vulnerabilities", message: "Alerts are turned off for this repository." }], items: GITHUB_FEED.filter((item) => (body.projectIds as string[]).includes(item.projectId)) });
         if (!terminalRead) return send(response, 200, panes.read(body as unknown as PlatformQuery));
         if (!settings.terminals) throw new GatewayError(403, "phone_terminals_off", "Phone terminals are off. Turn them on in Settings → Integrations → Phone.");
         if (url.pathname === "/phone/v1/terminal") {
@@ -565,6 +584,21 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
     /** Refuses every request, as the real gateway does for a Tailscale login that is not on its allowlist. */
     denyIdentity: (denied: boolean) => { identityDenied = denied; if (denied) for (const socket of sockets.keys()) socket.close(1008, "identity not allowed"); },
     deliveries,
+    /** Turns one chat mode on or off, as the switch on the computer does. Two sessions are its tasks: one asks something, one is done. */
+    setOneChat: (on: boolean) => {
+      const { settings } = snapshot, at = "2026-01-02T09:00:00.000Z";
+      snapshot = { ...snapshot, settings: { ...settings, revision: settings.revision + 1, values: { ...settings.values, experiments: { oneChat: on } } },
+        oneChat: { ...snapshot.oneChat, tasks: ["session-question", "session-done"].map((sessionId) => ({ sessionId, projectId: "project-sample", feedSessionId: snapshot.oneChat.sessionId ?? "", itemIds: [`item-${sessionId}`], createdAt: at, routedAt: at })) } };
+      emit("settings.updated", null, {});
+    },
+    /** Ends the one chat's turn by handing its last message to a new task in garden-notes. */
+    routeOneChat: (title: string) => {
+      const feed = updateSession(snapshot.oneChat.sessionId!, () => ({ status: "completed", turnId: null })), at = new Date().toISOString();
+      const task = startSession(title, { projectId: "project-garden", status: "running", turnId: "turn-routed" });
+      snapshot = { ...snapshot, oneChat: { ...snapshot.oneChat, tasks: [...snapshot.oneChat.tasks, { sessionId: task.id, projectId: "project-garden", feedSessionId: feed.id, itemIds: ["item-routed"], createdAt: at, routedAt: at }] } };
+      emit("one_chat.routed", feed, {});
+      return task.id;
+    },
     /** Keeps every later document pending, like a large file being parsed, until the returned function is called. */
     holdDocuments: attachments.holdDocuments,
     /** Documents that are still being parsed. */

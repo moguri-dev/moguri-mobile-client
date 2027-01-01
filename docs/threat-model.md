@@ -8,6 +8,7 @@
 - Start **Ask Moguri**, the chat that answers from the Moguri docs and code bundled with your computer's Moguri. It runs on Local and reads those files on your computer.
 - Attach pictures, PDF, DOCX and XLSX documents, text files and long pasted text to a prompt, in the composer and on a queued prompt. See [Attachments](#attachments).
 - Send a prompt, steer the running turn, queue a prompt or send a queued one now.
+- With **One chat** on (off by default, set on your computer): send a message that Moguri routes to any of this profile's projects, where it starts or continues work, and read the open pull requests, issues and security alerts of those projects through your computer's GitHub account.
 - Edit the text and attachments of queued prompts, change their order or delete them.
 - Stop running work.
 - Archive a session and restore it, and continue work that a quit, a restart or a usage limit interrupted.

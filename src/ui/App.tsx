@@ -5,7 +5,7 @@ import { clearCredential, loadCredential, type DeviceCredential } from "../gatew
 import { computerName } from "../gateway/computer.ts";
 import { clearSavedState, loadSavedState, StateSaver, type SavedState } from "../gateway/saved-state.ts";
 import { externalFromHash, pushSupport, sessionFromHash } from "../gateway/push.ts";
-import { waitingExternalApprovals } from "@moguri-dev/sdk";
+import { oneChatEnabled, waitingExternalApprovals } from "@moguri-dev/sdk";
 import { ConnectionBanner } from "./ConnectionBanner.tsx";
 import { ExternalList, ExternalRequests, ExternalScreen, hasExternal } from "./External.tsx";
 import { FavoriteModelsProvider } from "./favorites.tsx";
@@ -13,6 +13,7 @@ import { ContinueAll } from "./Interrupted.tsx";
 import { Inbox } from "./Inbox.tsx";
 import { Icon, IconButton } from "./Icon.tsx";
 import { NewSession } from "./NewSession.tsx";
+import { OneChat } from "./OneChat.tsx";
 import { PairScreen } from "./PairScreen.tsx";
 import { useSessionActions } from "./SessionActions.tsx";
 import { SessionList } from "./SessionList.tsx";
@@ -51,7 +52,7 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
   // Until the computer answers, the screens show what it sent last time. The banner says how old that is.
   const snapshot = live ?? saved?.snapshot ?? null;
   const link = useSyncExternalStore(client.subscribeLink, client.getLink);
-  const [tab, setTab] = useState<"inbox" | "sessions" | "external">("inbox"), [screen, setScreen] = useState<"home" | "new" | "settings">("home");
+  const [tab, setTab] = useState<"one" | "inbox" | "sessions" | "external" | null>(null), [screen, setScreen] = useState<"home" | "new" | "settings">("home");
   const [sessionId, setSessionId] = useState<string | null>(() => sessionFromHash(location.hash));
   const [externalId, setExternalId] = useState<string | null>(() => externalFromHash(location.hash));
   useEffect(() => {
@@ -99,7 +100,9 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
   useEffect(() => { if (noticed && !home) dismiss(); }, [noticed, home, dismiss]);
   const banner = <ConnectionBanner status={status} error={error} link={link} seenAt={live ? link.snapshotAt : saved?.savedAt ?? null} onRetry={() => client.open()} />;
   const unread = snapshot ? inboxEntries(snapshot).filter((entry) => !entry.attention.acknowledged).length + waitingExternalApprovals(snapshot).length : 0;
-  const externals = snapshot !== null && hasExternal(snapshot), shownTab = tab === "external" && !externals ? "inbox" : tab;
+  const externals = snapshot !== null && hasExternal(snapshot), oneChat = snapshot !== null && oneChatEnabled(snapshot);
+  // While the computer is in one chat mode, that chat is where the phone starts too.
+  const shownTab = tab === null ? oneChat ? "one" : "inbox" : tab === "external" && !externals || tab === "one" && !oneChat ? "inbox" : tab;
   const openSession = (id: string) => { setExternalId(null); setSessionId(id); };
   const page = screen === "settings" ? <Settings client={client} origin={origin} credential={credential} status={status} error={error} link={link} snapshot={snapshot} onBack={() => setScreen("home")} onForget={onForget} />
     : snapshot && session ? <><SessionScreen key={session.id} client={client} origin={origin} deviceId={credential.deviceId} snapshot={snapshot} session={session} onOpenSession={setSessionId} onActions={actions.open}
@@ -107,7 +110,7 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
     : snapshot && external ? <ExternalScreen key={external.id} client={client} origin={origin} deviceId={credential.deviceId} snapshot={snapshot} session={external} onBack={() => setExternalId(null)} />
     : live && screen === "new" ? <NewSession client={client} snapshot={live} saved={loadSessionDefaults(origin, credential.deviceId)} onBack={() => setScreen("home")} onCreated={(id) => { setScreen("home"); openSession(id); }} />
     : <>
-      <main className="home">
+      <main className={shownTab === "one" ? "home session" : "home"}>
         <div className="top">
           <header className="bar">
             <div className="heading">
@@ -119,10 +122,11 @@ function Connected({ origin, credential, onForget, onRefused }: { origin: string
               <button className="primary" disabled={!live} onClick={() => setScreen("new")}><Icon name="Plus" /> New session</button>
             </div>
           </header>
-          <Tabs label="Home" selected={shownTab} onSelect={setTab} tabs={[{ id: "inbox", label: <><Icon name="Inbox" /> Inbox{unread ? ` (${unread})` : ""}</> }, { id: "sessions", label: <><Icon name="Group" /> Sessions</> },
+          <Tabs label="Home" selected={shownTab} onSelect={setTab} tabs={[...(oneChat ? [{ id: "one" as const, label: <><Icon name="Comment" /> One chat</> }] : []), { id: "inbox", label: <><Icon name="Inbox" /> Inbox{unread ? ` (${unread})` : ""}</> }, { id: "sessions", label: <><Icon name="Group" /> Sessions</> },
             ...(externals ? [{ id: "external" as const, label: <><Icon name="External" /> External</> }] : [])]} />
         </div>
         {!snapshot ? <p className="empty">Your Inbox and sessions show here once your computer answers.</p>
+          : shownTab === "one" ? <OneChat client={client} snapshot={snapshot} live={live !== null} onOpen={openSession} />
           : shownTab === "inbox" ? <><ExternalRequests snapshot={snapshot} onOpen={setExternalId} /><Inbox client={client} snapshot={snapshot} onOpen={openSession} quiet={waitingExternalApprovals(snapshot).length > 0} /></>
           : shownTab === "external" ? <ExternalList snapshot={snapshot} onOpen={setExternalId} />
           : <><ContinueAll client={client} snapshot={snapshot} /><SessionList snapshot={snapshot} filters={filters} onFilters={setFilters} onOpen={openSession} onActions={actions.open} /></>}
