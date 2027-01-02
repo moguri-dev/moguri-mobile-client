@@ -238,7 +238,7 @@ test("shows no External tab until the computer watches external sessions", async
 
 test("answers an external session's permission request from the Inbox", async ({ page }) => {
   gateway.external.observe();
-  await page.getByRole("list", { name: "External permission requests" }).getByRole("button", { name: /allow Bash\?/ }).click();
+  await page.getByRole("list", { name: "External requests" }).getByRole("button", { name: /allow Bash\?/ }).click();
   const request = page.getByRole("region", { name: "Permission request" });
   await expect(request.getByText("npm test -- widgets")).toBeVisible();
   await expectTouchTargets(request.getByRole("button"));
@@ -250,6 +250,20 @@ test("answers an external session's permission request from the Inbox", async ({
   await expect(page.getByRole("list", { name: "Answered requests" }).getByRole("listitem")).toHaveCount(1);
   await page.getByRole("button", { name: "Back to list" }).click();
   await expect(page.getByRole("tablist", { name: "Home" }).getByRole("tab")).toHaveText(["Inbox (2)", "Sessions", "External"]);
+});
+
+test("answers an external session's questions from the Inbox and follows the session", async ({ page }) => {
+  gateway.external.observe(); gateway.external.ask();
+  await page.getByRole("list", { name: "External requests" }).getByRole("button", { name: /Which generated colour\?/ }).click();
+  const form = page.getByRole("region", { name: "Questions" }), follow = page.getByRole("button", { name: "Notify me about this session" });
+  await expectTouchTargets(form.getByRole("button"));
+  await form.getByRole("radio", { name: /Red/ }).check(); await form.getByRole("checkbox", { name: "Docs" }).check();
+  await follow.click(); await expect(follow).toHaveAttribute("aria-pressed", "true");
+  await shot(page, "external-question");
+  await form.getByRole("button", { name: "Send answers" }).click();
+  await expect(form).toHaveCount(0);
+  expect(sent("external.question.answer")).toEqual([{ type: "external.question.answer", requestId: "external-question-1", answers: [{ choices: [0] }, { choices: [1] }] }]);
+  expect(sent("external.follow")).toEqual([{ type: "external.follow", id: EXTERNAL_TERMINAL, follow: true }]);
 });
 
 test("lists external sessions, reads one, and sends and withdraws a message", async ({ page }) => {

@@ -297,7 +297,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         const result = reviews.apply(command);
         publish(`review.${command.type.includes("run") ? "run" : "note"}_changed`, { actor }); return result;
       }
-      case "external.approval.respond": case "external.note.queue": case "external.note.withdraw": case "external.prompt.send": case "external.stop": {
+      case "external.approval.respond": case "external.question.answer": case "external.follow": case "external.note.queue": case "external.note.withdraw": case "external.prompt.send": case "external.stop": {
         const result = external.apply(command);
         publish("external.session_observed", { actor }); return result;
       }
@@ -658,6 +658,7 @@ export async function startFakeGateway(options: FakeGatewayOptions = {}) {
         snapshot = { ...snapshot, settings: { ...settings, revision: settings.revision + 1, values: { ...settings.values, externalSessions: { enabled: true } } } };
         external.observe(); publish("external.session_observed", {});
       },
+      ask: () => { external.ask(); publish("external.session_observed", {}); },
       expire: (requestId: string) => { external.expire(requestId); publish("external.approval_expired", {}); },
       idle: (id: string) => { external.idle(id); publish("external.session_observed", {}); },
       removeHook: () => { external.removeHook(); publish("external.hooks_recorded", {}); },

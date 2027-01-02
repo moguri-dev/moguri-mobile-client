@@ -90,7 +90,7 @@ Defined once in the SDK (`PHONE_COMMAND_TYPES`, `PHONE_QUERY_TYPES`, `phoneScope
 | `session.limit.switch` | Continue a limit-stopped chat on one offered account or model: `sessionId` and `alternative`. See [Accounts](#accounts-protocol-144). |
 | `models.favorite.set` | Star or unstar one model: `modelId`, `favorite` and the settings' `expectedRevision`. No other setting can be written. |
 | `review.note.add`, `review.note.resolve`, `review.notes.send`, `review.run.start`, `review.run.stop` | Review notes and the review agent. All but the add also take a pull request in place of the session. See [Review](#review-protocol-142) and [Review of a pull request without a chat](#review-of-a-pull-request-without-a-chat-protocol-146). |
-| `external.approval.respond`, `external.note.queue`, `external.note.withdraw`, `external.prompt.send`, `external.stop` | Claude Code sessions started outside Moguri. See [External sessions](#external-sessions-protocol-143). |
+| `external.approval.respond`, `external.question.answer`, `external.follow`, `external.note.queue`, `external.note.withdraw`, `external.prompt.send`, `external.stop` | Claude Code sessions started outside Moguri. See [External sessions](#external-sessions-protocol-143). |
 | `approval.respond` | Allow or deny one pending tool call. `remember` is refused: a phone never writes a permission rule. Allowing a request for a new repository (`isRepositoryCreationCall`) is refused too, so the client offers only **Deny** for it. |
 | `question.answer`, `question.answer_batch` | Answer structured questions |
 | `attention.acknowledge` | Mark Inbox items read (not an answer or approval). Snoozing and marking unread (protocol 139) are refused; the client hides items snoozed on the computer. An ended code review (`review-run`, protocol 147) is an item too; the gateway sends no push notification for it. |
@@ -257,13 +257,15 @@ Decision D131. [`src/ui/panes/PullRequestReview.tsx`](../src/ui/panes/PullReques
 - **GitHub.** `github.feed` reads 20 projects at a time. A list that could not be read is named with its reason, next to those that could.
 - **Older computers.** Attachments and slash commands in this chat need Moguri 0.38.1 on the computer.
 
-## External sessions (protocols 143 and 148)
+## External sessions (protocols 143, 148 and 152)
 
-Decisions D127, D136 and D138. Claude Code sessions started outside Moguri are in `snapshot.external`; the **External** tab shows while `externalSessions.enabled` is on or a session is known. [`src/ui/External.tsx`](../src/ui/External.tsx) asks the SDK's `externalSessionActions` (with `phone: true`) what can be done with a session, and shows its reason for what cannot.
+Decisions D127, D136, D138 and D156. Claude Code sessions started outside Moguri are in `snapshot.external`; the **External** tab shows while `externalSessions.enabled` is on or a session is known. [`src/ui/External.tsx`](../src/ui/External.tsx) asks the SDK's `externalSessionActions` (with `phone: true`) what can be done with a session, and shows its reason for what cannot.
 
 | Action | Command | Notes |
 | --- | --- | --- |
 | Allow or deny a tool call | `external.approval.respond` with `requestId`, `allow` | Answers that one call. Claude Code waits for a bounded time and then asks in its own terminal; the service then answers `external_approval_expired`. Waiting requests are also listed in the Inbox and counted on its tab. |
+| Answer questions | `external.question.answer` with `requestId`, `answers` | One entry per question, in order: `choices` holds the positions of the picked options, `text` the user's own words. An empty entry skips that question. `externalAnswerProblem` checks them before sending. **Don't answer** is `external.approval.respond` with `allow: false`. |
+| Follow | `external.follow` with `id`, `follow` | Notifications for that session: it needs the user, finished or failed. Off by default. `externalFollowed` also counts `externalSessions.followAgents`, which only the computer changes; the choice for one session wins. |
 | Send a message | `external.note.queue` with `id`, `text` | Needs Moguri's hook in Claude Code. A working session reads it after its current step, an idle one in a terminal wakes up with it when `source.wakes` is true, and otherwise reads it with its next prompt. `externalMessageHint` says which. At most 8 KiB, checked before sending. |
 | Withdraw a message | `external.note.withdraw` with `noteId` | Only while it waits. |
 | Send a prompt | `external.prompt.send` with `id`, `text` | Background sessions, and sessions that have ended, which continue in the background. A working session gets a message instead when it can. Sent once, never repeated. |

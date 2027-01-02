@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { emptyExternalSnapshot, EXTERNAL_LIMITS, externalActionContext, externalSessionActions, type Command, type ExternalAction, type ExternalActivity, type ExternalApproval, type ExternalChat, type ExternalChatTurn, type ExternalSession,
+import { emptyExternalSnapshot, EXTERNAL_LIMITS, externalAnswerProblem, externalActionContext, externalSessionActions, type Command, type ExternalAction, type ExternalActivity, type ExternalApproval, type ExternalChat, type ExternalChatTurn, type ExternalSession,
   type ExternalSessionResponse, type ExternalSnapshot, type ExternalStatus, type Snapshot } from "@moguri-dev/sdk";
 import { GatewayError } from "./errors.ts";
 
@@ -13,7 +13,7 @@ const external = (id: string, change: Partial<ExternalSession>): ExternalSession
   source: { listed: true, hooked: true }, projectId: "project-sample", startedAt: at(0), firstSeenAt: at(0), lastSeenAt: at(5), lastActivityAt: at(5), summary: null,
   transcriptPath: "/Users/sample/.claude/projects/sample/transcript.jsonl", notes: [], adoptedSessionId: null, revision: 0, ...change,
 });
-export const EXTERNAL_TERMINAL = "external-terminal", EXTERNAL_BACKGROUND = "external-background", EXTERNAL_REQUEST = "external-request-1";
+export const EXTERNAL_TERMINAL = "external-terminal", EXTERNAL_BACKGROUND = "external-background", EXTERNAL_REQUEST = "external-request-1", EXTERNAL_QUESTION = "external-question-1";
 
 const turn = (id: string, minutes: number, text: string, parts: ExternalChatTurn["parts"]): ExternalChatTurn => ({ id, prompt: { text, images: 0, at: at(minutes), automatic: false }, parts, models: ["claude-generated-1"],
   usage: { inputTokens: 260, outputTokens: 10, cacheReadTokens: 200, cacheWriteTokens: 40, calls: 2 }, startedAt: at(minutes), finishedAt: at(minutes + 1) });
@@ -78,6 +78,17 @@ export function fakeExternal(snapshot: () => Snapshot) {
           patch(approval.externalSessionId, () => ({ state: "working", waitingFor: null }));
           return {};
         }
+        case "external.question.answer": {
+          const approval = state.approvals.find((entry) => entry.id === command.requestId);
+          if (!approval?.questions || approval.status !== "waiting") throw new GatewayError(409, "external_approval_answered", "That question is no longer waiting. Nothing was sent.");
+          const problem = externalAnswerProblem(approval.questions, command.answers);
+          if (problem) throw new GatewayError(400, "external_answer_invalid", problem);
+          available(session(approval.externalSessionId), "respond");
+          state = { ...state, approvals: state.approvals.map((entry) => entry === approval ? { ...approval, status: "allowed", closedAt: now() } : entry) };
+          patch(approval.externalSessionId, () => ({ state: "working", waitingFor: null }));
+          return {};
+        }
+        case "external.follow": patch(session(command.id).id, () => ({ follow: command.follow })); return {};
         case "external.note.queue": {
           const target = session(command.id);
           available(target, "note");
@@ -124,6 +135,15 @@ export function fakeExternal(snapshot: () => Snapshot) {
         { id: "activity-2", at: at(4), kind: "tool", tool: "Edit", preview: "src/widgets/demo-widget.ts", outcome: "ok" },
         { id: "activity-3", at: at(5), kind: "permission", tool: "Bash", preview: "npm test -- widgets", outcome: null }]);
       activity.set(EXTERNAL_BACKGROUND, [{ id: "activity-4", at: at(5), kind: "tool", tool: "Edit", preview: "notes/beds.md", outcome: "ok" }]);
+    },
+    /** The terminal session asks two questions instead of a permission. */
+    ask: () => {
+      const question: ExternalApproval = { id: EXTERNAL_QUESTION, externalSessionId: EXTERNAL_TERMINAL, tool: "AskUserQuestion", preview: "Which generated colour?", requestedAt: now(),
+        expiresAt: new Date(Date.now() + 25_000).toISOString(), status: "waiting", expiry: null, closedAt: null, questions: [
+          { question: "Which generated colour?", header: "Look", multiSelect: false, options: [{ label: "Red", description: "Generated warm tone" }, { label: "Blue", description: null }] },
+          { question: "Which generated parts?", header: "Scope", multiSelect: true, options: [{ label: "Parser", description: null }, { label: "Docs", description: null }] }] };
+      state = { ...state, approvals: [question] };
+      patch(EXTERNAL_TERMINAL, () => ({ state: "waiting", waitingFor: "an answer" }));
     },
     /** Claude Code stopped waiting for Moguri, so the terminal prompt took over. */
     expire: (requestId: string) => {
