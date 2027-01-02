@@ -157,6 +157,7 @@ article .button { margin-top: 8px; }
 .choices { display: grid; gap: 6px; margin-bottom: 12px; }
 .choices button { text-align: left; overflow-wrap: anywhere; }
 .choice .badge { margin-left: auto; }
+.choice small { display: block; color: var(--muted); }
 .pull-request h2 { overflow-wrap: anywhere; }
 .links, .activity, .plan, .follow-up { list-style: none; margin: 0; padding: 0; }
 .links li, .activity li, .plan li, .follow-up li { padding: 8px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }

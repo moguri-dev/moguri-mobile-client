@@ -1,5 +1,5 @@
-import { EXTERNAL_LIMITS, EXTERNAL_UNMETERED_NOTICE, ExternalChatFeed, externalActionContext, externalApprovalStatusLabel, externalKindLabel, externalMessageHint, externalSessionActions, externalSessionsEnabled, externalSessionTitle,
-  externalStatusLine, waitingExternalApprovals, type ExternalAction, type ExternalActionAvailability, type ExternalActivity, type ExternalApproval, type ExternalChat, type ExternalSession, type Snapshot } from "@moguri-dev/sdk";
+import { EXTERNAL_LIMITS, EXTERNAL_UNMETERED_NOTICE, ExternalChatFeed, externalActionContext, externalAnswerProblem, externalApprovalStatusLabel, externalFollowed, externalKindLabel, externalMessageHint, externalSessionActions, externalSessionsEnabled, externalSessionTitle,
+  externalStatusLine, waitingExternalApprovals, type ExternalAction, type ExternalActionAvailability, type ExternalActivity, type ExternalApproval, type ExternalChat, type ExternalQuestion, type ExternalQuestionAnswer, type ExternalSession, type Snapshot } from "@moguri-dev/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { PhoneClient } from "../gateway/client.ts";
 import { ChatJumps, TurnsSheet } from "./ChatNavigation.tsx";
@@ -57,19 +57,19 @@ export function ExternalList({ snapshot, onOpen }: { snapshot: Snapshot; onOpen:
   );
 }
 
-/** The permission requests of external sessions that wait for an answer, for the Inbox. */
+/** The permission requests and questions of external sessions that wait for an answer, for the Inbox. */
 export function ExternalRequests({ snapshot, onOpen }: { snapshot: Snapshot; onOpen: (externalSessionId: string) => void }) {
   const waiting = waitingExternalApprovals(snapshot);
   if (!waiting.length) return null;
   return (
-    <ul className="list" aria-label="External permission requests">
+    <ul className="list" aria-label="External requests">
       {waiting.map((approval) => {
         const session = listed(snapshot).find((entry) => entry.id === approval.externalSessionId);
         return (
           <li key={approval.id} className="unread">
             <button className="row" onClick={() => onOpen(approval.externalSessionId)}>
               <span className="badge">Claude Code</span>
-              <span className="title">{session ? externalSessionTitle(session) : "External session"}: allow {approval.tool}?</span>
+              <span className="title">{session ? externalSessionTitle(session) : "External session"}: {approval.questions ? approval.questions[0]?.question : `allow ${approval.tool}?`}</span>
               <time dateTime={approval.requestedAt}>{time(approval.requestedAt)}</time>
             </button>
           </li>
@@ -98,7 +98,7 @@ export function ExternalScreen({ client, origin, deviceId, snapshot, session, on
       return null;
     }
   });
-  const [view, setView] = useState<View>("chat"), [turnsOpen, setTurnsOpen] = useState(false), [draft, setDraft] = useState(""), stop = useAction();
+  const [view, setView] = useState<View>("chat"), [turnsOpen, setTurnsOpen] = useState(false), [draft, setDraft] = useState(""), stop = useAction(), follow = useAction(), followed = externalFollowed(session, snapshot.settings.values);
   const main = useRef<HTMLElement>(null), bar = useRef<HTMLDivElement>(null), live = session.state === "working" || session.state === "waiting";
   // The listener's state is not in the snapshot; without it an installed hook counts as reachable and the computer still refuses with the reason.
   const status = useRead("external-status", (signal) => client.query({ type: "external.status" }, signal));
@@ -121,9 +121,10 @@ export function ExternalScreen({ client, origin, deviceId, snapshot, session, on
             <p className="status">{externalStatusLine(session)}</p>
           </div>
           {view === "chat" && turns.length > 1 && <IconButton icon="Turns" label="Turns" onClick={() => setTurnsOpen(true)} />}
+          <IconButton icon={followed ? "Following" : "Follow"} label="Notify me about this session" aria-pressed={followed} disabled={follow.busy} onClick={() => void follow.run(() => client.command({ type: "external.follow", id: session.id, follow: !followed }))} />
           {actions.stop.available && <IconButton icon="Stop" label="Stop" className="danger" disabled={stop.busy} onClick={() => void stop.run(() => client.command({ type: "external.stop", id: session.id }))} />}
         </header>
-        {stop.error && <p className="error" role="alert">{stop.error}</p>}
+        {(stop.error ?? follow.error) && <p className="error" role="alert">{stop.error ?? follow.error}</p>}
         <Tabs label="Session views" selected={view} onSelect={setView} tabs={VIEWS} />
       </div>
       {view === "code" && <section aria-label="Local changes"><ChangesView id={session.id} live={live} read={(signal) => client.query({ type: "external.git", id: session.id, diff: true }, signal)} /></section>}
@@ -134,7 +135,8 @@ export function ExternalScreen({ client, origin, deviceId, snapshot, session, on
         <PaneStatus read={{ value: chat, error: state.error || null, loading: state.loading, reload: () => void feed.refresh() }} loading="Reading Claude Code's transcript…" />
         {chat && !messages.length && <p className="empty">This session has no messages yet.</p>}
         <Conversation snapshot={snapshot} session={{ id: session.id, turnId: null, messages }} anchors={anchors} reveal={scroll.reveal} earlier={chat?.nextBefore != null ? { busy: state.loadingEarlier, read: () => void feed.loadEarlier() } : null} />
-        {waiting.map((approval) => <Request key={approval.id} client={client} approval={approval} available={actions.respond} />)}
+        {waiting.map((approval) => approval.questions ? <Questions key={approval.id} client={client} approval={approval} questions={approval.questions} available={actions.respond} />
+          : <Request key={approval.id} client={client} approval={approval} available={actions.respond} />)}
         <Notes client={client} session={session} />
         {last?.diagnostic && <p className="hint">{sentLine(last)}</p>}
         <div className="chat-dock">
@@ -185,6 +187,46 @@ function Request({ client, approval, available }: { client: PhoneClient; approva
       </div>
       <p className="hint">{available.reason ?? `Claude Code waits for Moguri until ${time(approval.expiresAt)}, then asks in its own terminal. This answers this one call only.`}</p>
       {error && <p className="error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
+const pick = (question: ExternalQuestion, answer: ExternalQuestionAnswer, option: number): ExternalQuestionAnswer => !question.multiSelect ? { choices: [option] }
+  : { ...answer, choices: answer.choices.includes(option) ? answer.choices.filter((entry) => entry !== option) : [...answer.choices, option].sort((left, right) => left - right) };
+const write = (question: ExternalQuestion, answer: ExternalQuestionAnswer, text: string): ExternalQuestionAnswer => ({ choices: question.multiSelect || !text ? answer.choices : [], ...(text ? { text } : {}) });
+
+/** What Claude Code asks the user, as the same form a Moguri chat's questions have. A question left empty is skipped. */
+function Questions({ client, approval, questions, available }: { client: PhoneClient; approval: ExternalApproval; questions: ExternalQuestion[]; available: ExternalActionAvailability }) {
+  const [answers, setAnswers] = useState<ExternalQuestionAnswer[]>(() => questions.map(() => ({ choices: [] })));
+  const { busy, error, run } = useAction();
+  const change = (index: number, answer: ExternalQuestionAnswer) => setAnswers((current) => current.map((entry, at) => at === index ? answer : entry));
+  const sent = answers.map(({ choices, text }) => ({ choices, ...(text?.trim() ? { text: text.trim() } : {}) }));
+  const answered = sent.some((answer) => answer.choices.length > 0 || answer.text), problem = answered ? externalAnswerProblem(questions, sent) : null;
+  return (
+    <section className="card attention" aria-label="Questions">
+      {questions.map((question, index) => {
+        const answer = answers[index]!;
+        return (
+          <fieldset key={index} disabled={busy || !available.available}>
+            <legend>{question.question}</legend>
+            {question.multiSelect && <p className="hint">You can choose more than one.</p>}
+            {question.options.map((option, at) => (
+              <label key={at} className="choice">
+                <input type={question.multiSelect ? "checkbox" : "radio"} name={`${approval.id}-${index}`} checked={answer.choices.includes(at)} onChange={() => change(index, pick(question, answer, at))} />
+                <span>{option.label}{option.description && <small>{option.description}</small>}</span>
+              </label>
+            ))}
+            <input aria-label={questions.length > 1 ? `Your own answer to: ${question.question}` : "Your own answer"} placeholder={question.options.length ? "Or type your own answer" : "Your answer"} value={answer.text ?? ""}
+              onChange={(event) => change(index, write(question, answer, event.target.value))} />
+          </fieldset>
+        );
+      })}
+      <div className="actions">
+        <button type="button" className="primary" disabled={busy || !available.available || !answered || problem !== null} onClick={() => void run(() => client.command({ type: "external.question.answer", requestId: approval.id, answers: sent }))}>{questions.length > 1 ? "Send answers" : "Send answer"}</button>
+        <button type="button" disabled={busy || !available.available} onClick={() => void run(() => client.command({ type: "external.approval.respond", requestId: approval.id, allow: false }))}>Don't answer</button>
+      </div>
+      <p className="hint">{available.reason ?? `Claude Code waits for Moguri until ${time(approval.expiresAt)}, then asks in its own terminal.`}</p>
+      {(error ?? problem) && <p className="error" role="alert">{error ?? problem}</p>}
     </section>
   );
 }

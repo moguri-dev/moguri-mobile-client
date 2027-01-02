@@ -55,6 +55,8 @@ describe("phone command scope", () => {
   });
   it("answers, notes, prompts and stops an external session, and never installs the hook or takes a session over", () => {
     expect(() => assertPhoneCommand({ type: "external.approval.respond", requestId: "r", allow: true })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "external.question.answer", requestId: "r", answers: [{ choices: [0] }] })).not.toThrow();
+    expect(() => assertPhoneCommand({ type: "external.follow", id: "e", follow: true })).not.toThrow();
     expect(() => assertPhoneCommand({ type: "external.note.queue", id: "e", text: "Generated note" })).not.toThrow();
     expect(() => assertPhoneCommand({ type: "external.note.withdraw", noteId: "n" })).not.toThrow();
     expect(() => assertPhoneCommand({ type: "external.prompt.send", id: "e", text: "Generated prompt" })).not.toThrow();

@@ -2,7 +2,7 @@ import { ClientError, type Command, type ExternalSnapshot, type Snapshot } from 
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EXTERNAL_BACKGROUND, EXTERNAL_REQUEST, EXTERNAL_TERMINAL, fakeExternal } from "../scripts/fake-gateway/external.ts";
+import { EXTERNAL_BACKGROUND, EXTERNAL_QUESTION, EXTERNAL_REQUEST, EXTERNAL_TERMINAL, fakeExternal } from "../scripts/fake-gateway/external.ts";
 import { fixtureSnapshot } from "../scripts/fake-gateway/fixtures.ts";
 import type { PhoneClient } from "../src/gateway/client.ts";
 import { externalFromHash, sessionFromHash } from "../src/gateway/push.ts";
@@ -75,7 +75,7 @@ describe("the external sessions list", () => {
   it("puts a waiting permission request in the Inbox, and nothing once it is answered", async () => {
     const { snapshot } = observed(), onOpen = vi.fn();
     render(<ExternalRequests snapshot={snapshot} onOpen={onOpen} />);
-    await userEvent.click(within(screen.getByRole("list", { name: "External permission requests" })).getByRole("button", { name: /Generated widget tidy-up: allow Bash\?/ }));
+    await userEvent.click(within(screen.getByRole("list", { name: "External requests" })).getByRole("button", { name: /Generated widget tidy-up: allow Bash\?/ }));
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(EXTERNAL_TERMINAL);
     cleanup();
     const answered = observed((external) => { external.approvals[0] = { ...external.approvals[0]!, status: "allowed" }; });
@@ -151,6 +151,44 @@ describe("an external session", () => {
     client.command.mockRejectedValueOnce(new ClientError("external_approval_expired", "That request expired. Claude Code asked in its own terminal."));
     await userEvent.click(screen.getByRole("button", { name: "Allow once" }));
     expect(within(screen.getByRole("region", { name: "Permission request" })).getByRole("alert").textContent).toBe("That request expired. Claude Code asked in its own terminal.");
+  });
+  it("answers questions with offered options and own words, skips an empty one, and can decline", async () => {
+    const asked = fakeExternal(fixtureSnapshot); asked.observe(); asked.ask();
+    const change = (external: ExternalSnapshot) => { external.approvals = structuredClone(asked.snapshot().approvals); };
+    const { snapshot } = observed(change);
+    render(<ExternalRequests snapshot={snapshot} onOpen={() => {}} />);
+    expect(screen.getByRole("button", { name: /Generated widget tidy-up: Which generated colour\?/ })).toBeTruthy();
+    cleanup();
+    const { client } = show(EXTERNAL_TERMINAL, { change }), form = within(screen.getByRole("region", { name: "Questions" }));
+    expect(screen.queryByRole("region", { name: "Permission request" })).toBeNull();
+    const send = form.getByRole("button", { name: "Send answers" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    await userEvent.click(form.getByRole("checkbox", { name: "Docs" }));
+    await userEvent.click(form.getByRole("checkbox", { name: "Parser" }));
+    await userEvent.type(form.getByRole("textbox", { name: "Your own answer to: Which generated parts?" }), " Tests ");
+    await userEvent.click(send);
+    expect(client.command).toHaveBeenLastCalledWith({ type: "external.question.answer", requestId: EXTERNAL_QUESTION, answers: [{ choices: [] }, { choices: [0, 1], text: "Tests" }] });
+    await userEvent.click(form.getByRole("radio", { name: /Red/ }));
+    await userEvent.type(form.getByRole("textbox", { name: "Your own answer to: Which generated colour?" }), "Green");
+    expect((form.getByRole("radio", { name: /Red/ }) as HTMLInputElement).checked).toBe(false);
+    await userEvent.click(send);
+    expect(client.command).toHaveBeenLastCalledWith({ type: "external.question.answer", requestId: EXTERNAL_QUESTION, answers: [{ choices: [], text: "Green" }, { choices: [0, 1], text: "Tests" }] });
+    await userEvent.click(form.getByRole("button", { name: "Don't answer" }));
+    expect(client.command).toHaveBeenLastCalledWith({ type: "external.approval.respond", requestId: EXTERNAL_QUESTION, allow: false });
+  });
+  it("follows a session from its header, and shows that the computer follows all of them", async () => {
+    const { client } = show(EXTERNAL_TERMINAL), follow = () => screen.getByRole("button", { name: "Notify me about this session" });
+    expect(follow().getAttribute("aria-pressed")).toBe("false");
+    await userEvent.click(follow());
+    expect(client.command).toHaveBeenLastCalledWith({ type: "external.follow", id: EXTERNAL_TERMINAL, follow: true });
+    cleanup();
+    const { snapshot, fake } = observed();
+    Object.assign(snapshot.settings.values, { externalSessions: { enabled: true, followAgents: ["claude-code"] } });
+    const all = stubClient(fake);
+    render(<ExternalScreen client={all as unknown as PhoneClient} origin="https://phone.test" deviceId="device-1" snapshot={snapshot} session={snapshot.external!.sessions[0]!} onBack={() => {}} />);
+    expect(follow().getAttribute("aria-pressed")).toBe("true");
+    await userEvent.click(follow());
+    expect(all.command).toHaveBeenLastCalledWith({ type: "external.follow", id: EXTERNAL_TERMINAL, follow: false });
   });
   it("lists answered requests with how they ended", async () => {
     show(EXTERNAL_TERMINAL, { change: (external) => { external.approvals[0] = { ...external.approvals[0]!, status: "expired", expiry: "timeout", closedAt: "2026-01-02T10:00:00.000Z" }; } });
